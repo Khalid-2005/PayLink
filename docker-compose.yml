@@ -1,0 +1,30 @@
+
+services:
+  api:
+    build: .
+    container_name: paylink-api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16
+    container_name: paylink-db
+    environment:
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: paylink_dev
+      POSTGRES_DB: paylink
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paylink -d paylink"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
