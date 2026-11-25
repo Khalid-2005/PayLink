@@ -1,0 +1,119 @@
+flowchart LR
+    %% ==========================================
+    %% PRIMARY ACTORS (Left Side)
+    %% ==========================================
+    Customer((Customer))
+    Agent((Agent))
+    Support((Support Employee))
+    Admin((Admin))
+    Scheduler((Scheduler / Timer))
+
+    %% ==========================================
+    %% SECONDARY ACTORS (Right Side)
+    %% ==========================================
+    Billers((Biller Systems))
+    Notif((Notification Service))
+    Card((Card Payment Provider))
+
+    %% ==========================================
+    %% SYSTEM BOUNDARY
+    %% ==========================================
+    subgraph PayLink App
+        direction TB
+        
+        %% --- Customer Use Cases ---
+        Register([Register Account])
+        Login([Log In / Authenticate])
+        Upgrade([Upgrade Account Verification])
+        ViewWallet([View Wallet Balance & History])
+        TopUp([Top Up Wallet])
+        Browse([Browse Billers & Fields])
+        Inquiry([Perform Bill Inquiry])
+        Pay([Pay Bill])
+        RefundReq([Request Payment Refund])
+
+        %% --- Agent Use Cases ---
+        Facilitate([Facilitate Cash Top-Up])
+        PayAgent([Pay Bill on Behalf of Customer])
+
+        %% --- Support Use Cases ---
+        Search([Search Payment & View History])
+        Block([Block / Unblock Account])
+        ApproveRefund([Approve Payment Refund])
+        ReviewRecon([Review Reconciliation Report])
+
+        %% --- Admin Use Cases ---
+        ManageBillers([Manage Billers & Services])
+        ConfigFees([Configure Fees, Promotions & Limits])
+        ViewTotals([View Daily Financial Totals])
+
+        %% --- System / Automated Use Cases ---
+        Callback([Process Biller Callback])
+        Requery([Re-query Unknown Payments])
+        Batch([Process Daily Batch Payments])
+        NightlyRecon([Run Nightly Reconciliation])
+
+        %% --- Sub Use Cases (Included/Extended) ---
+        Validate([Validate Fraud & Limits])
+        CalcFee([Calculate Service Fee])
+        HoldSettle([Hold & Settle Wallet Funds])
+        SendNotif([Send Notification])
+    end
+
+    %% ==========================================
+    %% RELATIONSHIPS
+    %% ==========================================
+
+    %% 1. Primary Actor -> Use Case (Solid Lines)
+    Customer --> Register
+    Customer --> Login
+    Customer --> Upgrade
+    Customer --> ViewWallet
+    Customer --> TopUp
+    Customer --> Browse
+    Customer --> Inquiry
+    Customer --> Pay
+    Customer --> RefundReq
+
+    Agent --> Login
+    Agent --> Facilitate
+    Agent --> PayAgent
+
+    Support --> Login
+    Support --> Search
+    Support --> Block
+    Support --> ApproveRefund
+    Support --> ReviewRecon
+
+    Admin --> Login
+    Admin --> ManageBillers
+    Admin --> ConfigFees
+    Admin --> ViewTotals
+
+    Scheduler --> Requery
+    Scheduler --> Batch
+    Scheduler --> NightlyRecon
+    Scheduler --> SendNotif
+
+    %% 2. Use Case -> Secondary Actor (Solid Lines)
+    Inquiry --> Billers
+    Pay --> Billers
+    PayAgent --> Billers
+    Requery --> Billers
+    Batch --> Billers
+    NightlyRecon --> Billers
+    
+    TopUp --> Card
+    SendNotif --> Notif
+
+    %% 3. Secondary Actor -> Use Case (Solid Lines)
+    Billers --> Callback
+
+    %% 4. Use Case -> Use Case (Dashed Lines for Include/Extend)
+    Pay -.->|<<include>>| Validate
+    Pay -.->|<<include>>| CalcFee
+    Pay -.->|<<include>>| HoldSettle
+    Pay -.->|<<include>>| SendNotif
+    
+    PayAgent -.->|<<include>>| Pay
+    ApproveRefund -.->|<<extend>>| RefundReq

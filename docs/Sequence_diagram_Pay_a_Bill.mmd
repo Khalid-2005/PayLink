@@ -1,0 +1,58 @@
+sequenceDiagram
+    autonumber
+    participant C as Customer (Mobile App)
+    participant PP as Payment Processing
+    participant BC as Biller Catalog
+    participant FC as Fees and Commissions
+    participant FR as Fraud Checks
+    participant AW as Accounts and Wallet
+    participant BI as Biller Integration (ElectroCo Adapter)
+    participant EB as External Biller (ElectroCo)
+    participant N as Notifications
+
+    C->>PP: Enter meter number
+    PP->>BC: Validate meter & get biller details
+    BC-->>PP: Biller details (ElectroCo)
+    PP->>BI: Query due amount
+    BI->>EB: Get bill details (meter)
+    EB-->>BI: Due amount
+    BI-->>PP: Due amount
+    PP-->>C: Display due amount
+
+    C->>PP: Request fee calculation
+    PP->>FC: Calculate service fee & total
+    FC-->>PP: Fee (2.50 EGP), Total Amount
+    PP-->>C: Display fee & total
+
+    C->>PP: Submit payment (Idempotency Key)
+    alt Idempotency Key is Duplicate
+        PP-->>C: Return original result
+    else Idempotency Key is New
+        Note over PP: State: Initiated
+        PP->>FR: Verify daily limit, velocity (max 5/60s), blocked status
+        
+        alt Fraud Check Fails OR Insufficient Funds
+            FR-->>PP: Rejected (Reason)
+            Note over PP: State: Rejected
+            PP-->>C: Payment Failed
+        else Fraud & Funds OK
+            FR-->>PP: Approved
+            PP->>AW: Check balance & hold funds (Ledger entry: available -> held)
+            AW-->>PP: Funds Held
+            Note over PP: State: FundsHeld
+
+            Note over PP: State: SentToBiller
+            PP->>BI: Send payment (Unique Ref)
+            BI->>EB: Process payment
+            EB-->>BI: Success
+            BI-->>PP: Confirmation
+            Note over PP: State: Completed
+
+            PP->>AW: Convert hold to final charge, credit fee income & agent commission, write audit log
+            AW-->>PP: Finalized
+
+            PP-)N: Send SMS & Push notification (Async)
+            Note right of N: Notification failure does not roll back payment
+            PP-->>C: Payment Success Receipt
+        end
+    end

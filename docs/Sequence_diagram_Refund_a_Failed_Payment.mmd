@@ -1,0 +1,118 @@
+sequenceDiagram
+    accTitle: PayLink - Refund a Failed Payment
+    accDescr: Held funds are released via append-only reversal ledger entries on immediate biller refusal, or only after confirmed failure via timed re-queries or nightly reconciliation.
+    autonumber
+
+    participant PP as Payment Processing
+    participant BI as Biller Integration (AquaCo Adapter)
+    participant EB as External Biller (AquaCo)
+    participant AW as Accounts and Wallet
+    participant AL as Audit Log
+    participant N as Notifications
+    participant C as Customer (Mobile App)
+
+    Note over PP: Precondition: payment already in FundsHeld (hold ledger entry posted, available balance reduced)
+
+    PP->>BI: SubmitPayment(paymentId, idempotencyKey, heldAmount)
+    Note over PP: State: FundsHeld to SentToBiller
+    PP->>PP: Arm 10-second response watchdog
+    BI->>EB: POST /bills/pay (AquaCo API)
+
+    alt Immediate biller refusal (error returned within 10 seconds)
+        EB-->>BI: HTTP 422 refusal (INVALID_ACCOUNT or BILL_ALREADY_PAID)
+        BI-->>PP: PaymentRejected(paymentId, reasonCode)
+        Note over PP: State: SentToBiller to Failed
+
+        PP->>AL: Record PaymentFailed event (paymentId, reasonCode)
+        PP->>AW: ReleaseHold(holdId, paymentId)
+        Note over AW: Append-only ledger: reversal keyed by paymentId (idempotent)
+        Note over AW: Never overwrite the balance directly; derive it from ledger entries
+        AW->>AW: Append reversal entry (debit hold, credit customer available balance)
+        AW-->>PP: Reversal posted (ledgerEntryId), available balance restored
+
+        Note over PP: State: Failed to Refunded
+        PP->>AL: Record money movement (paymentId, holdId, reversalEntryId, amount)
+        AL-->>PP: Immutable audit entry persisted
+
+        PP->>N: NotifyRefund(customerId, amount, failureReason)
+
+        loop Up to 3 notification attempts
+            N->>C: SMS and push: AquaCo payment failed. Held funds returned to your wallet.
+            alt Delivery acknowledged
+                C-->>N: ACK
+                N-->>PP: Delivered
+            else Delivery failed or no ACK
+                N->>N: Exponential backoff and retry
+            end
+        end
+
+        Note over N,C: After 3 failed attempts, flag for manual follow-up
+        Note over N,C: Refund is final; notification failure never rolls back the money movement
+
+    else Biller timeout (no response within 10 seconds)
+        BI-->>PP: Timeout after 10 seconds (outcome indeterminate)
+        Note over PP: State: SentToBiller to Unknown
+        Note over PP,AW: Funds remain HELD while Unknown
+        Note over PP,AW: Never refund automatically while Unknown (double-payment risk)
+
+        PP->>AL: Record PaymentUnknown event (paymentId, timeoutAt)
+
+        loop Status re-query schedule: +1 min, +5 min, +15 min
+            PP->>BI: GetPaymentStatus(paymentId, idempotencyKey)
+            BI->>EB: GET /payments?idempotencyKey=...
+            EB-->>BI: FAILED, SUCCESS, PENDING, or no response
+            BI-->>PP: Status result or timeout
+
+            alt AquaCo confirms FAILED
+                Note over PP: State: Unknown to Failed
+                PP->>AW: ReleaseHold(holdId, paymentId)
+                AW-->>PP: Reversal posted (ledgerEntryId), available balance restored
+                Note over PP: State: Failed to Refunded
+                PP->>AL: Record money movement (paymentId, reversalEntryId, amount, reason)
+                PP->>N: NotifyRefund(customerId, amount, failureReason)
+                N->>C: SMS and push: AquaCo confirmed failure. Funds returned to your wallet.
+                Note over N,C: Same delivery policy: up to 3 retries with backoff
+
+            else AquaCo confirms SUCCESS
+                Note over PP: State: Unknown to Settled
+                PP->>AW: CaptureHold(holdId)
+                AW-->>PP: Hold captured
+                PP->>AL: Record settlement
+                PP->>N: NotifySuccess(customerId)
+                N->>C: SMS and push: Payment to AquaCo succeeded
+
+            else PENDING or unreachable
+                Note over PP: State stays Unknown
+                Note over PP,AW: Hold remains retained; wait for the next scheduled re-query
+            end
+        end
+
+        opt Still Unknown after final re-query (+15 min)
+            Note over PP,AW: Hold retained overnight; never auto-refund while Unknown
+
+            PP->>PP: Run nightly reconciliation job (T+1)
+            PP->>BI: Reconcile(paymentId) against AquaCo settlement file
+            BI->>EB: Fetch settlement report
+            EB-->>BI: Settlement file
+            BI-->>PP: Reconciliation result
+
+            alt Payment absent from settlement file
+                Note over PP: State: Unknown to Failed
+                PP->>AW: ReleaseHold(holdId, paymentId)
+                AW-->>PP: Reversal posted (ledgerEntryId), available balance restored
+                Note over PP: State: Failed to Refunded
+                PP->>AL: Record money movement and reconciliation evidence
+                PP->>N: NotifyRefund(customerId, amount, failureReason)
+                N->>C: SMS and push: Payment could not be completed. Funds returned to your wallet.
+                Note over N,C: Same delivery policy: up to 3 retries with backoff
+
+            else Payment settled at AquaCo
+                Note over PP: State: Unknown to Settled
+                PP->>AW: CaptureHold(holdId)
+                AW-->>PP: Hold captured
+                PP->>AL: Record settlement and reconciliation evidence
+                PP->>N: NotifySuccess(customerId)
+                N->>C: SMS and push: Payment to AquaCo succeeded
+            end
+        end
+    end
