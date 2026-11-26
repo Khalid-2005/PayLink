@@ -1,0 +1,369 @@
+classDiagram
+    class Money {
+        +Decimal amount
+        +String currency
+    }
+
+    namespace AccountsAndWallet {
+        class User {
+            <<abstract>>
+            +String nationalId
+            +VerificationLevel verificationLevel
+            +String phoneNumber
+            +boolean isBlocked
+        }
+        class Customer {
+            +String fullName
+        }
+        class Agent {
+            +String agentCode
+            +String retailShopName
+        }
+        class SupportEmployee {
+            +String employeeId
+        }
+        class Admin {
+            +String adminRole
+        }
+        class VerificationLevel {
+            <<enumeration>>
+            BASIC
+            VERIFIED
+        }
+        class Wallet {
+            +String currency
+            +Money availableBalance
+            +Money heldBalance
+            +WalletStatus status
+            +placeHold(Money amount) Hold
+            +releaseHold(Hold hold) void
+            +credit(Money amount) LedgerEntry
+            +debit(Money amount) LedgerEntry
+        }
+        class LedgerEntry {
+            +String entryGroupId
+            +LedgerAccountType accountType
+            +Money amount
+            +LedgerDirection direction
+            +LedgerEntryType type
+            +DateTime timestamp
+            +String reference
+            +String idempotencyKey
+        }
+        class LedgerAccountType {
+            <<enumeration>>
+            USER_WALLET
+            SYSTEM_FEE
+            SYSTEM_COMMISSION
+            BILLER_PAYABLE
+            SUSPENSE
+        }
+        class LedgerDirection {
+            <<enumeration>>
+            DEBIT
+            CREDIT
+        }
+        class WalletStatus {
+            <<enumeration>>
+            ACTIVE
+            FROZEN
+            CLOSED
+        }
+        class LedgerEntryType {
+            <<enumeration>>
+            CREDIT
+            DEBIT
+            HOLD
+            RELEASE
+        }
+        class Hold {
+            +Money amount
+            +HoldStatus status
+            +DateTime createdAt
+            +DateTime releasedAt
+        }
+        class HoldStatus {
+            <<enumeration>>
+            ACTIVE
+            RELEASED
+            CONSUMED
+        }
+        class TopUp {
+            +Money amount
+            +TopUpSource source
+            +DateTime timestamp
+        }
+        class TopUpSource {
+            <<enumeration>>
+            SIMULATED_CARD
+            AGENT_CASH
+        }
+    }
+
+    namespace BillerCatalog {
+        class Biller {
+            +String name
+            +BillerStatus status
+        }
+        class BillerStatus {
+            <<enumeration>>
+            ACTIVE
+            DISABLED
+        }
+        class BillerAdapter {
+            <<interface>>
+            +inquire(InputData) BillInquiryResult
+            +submitPayment(PaymentRequest) BillerResult
+            +parseResponse(Response) BillerResult
+        }
+        class ElectroCoAdapter
+        class AquaCoAdapter
+        class TopUpNetAdapter {
+            +handleCallback(CallbackPayload) CallbackResult
+        }
+        class BillerAdapterFactory {
+            +create(BillerCode) BillerAdapter
+        }
+        class Service {
+            +ServiceType serviceType
+            +Money minAmount
+            +Money maxAmount
+            +boolean isActive
+        }
+        class ServiceType {
+            <<enumeration>>
+            ELECTRICITY
+            WATER
+            MOBILE_TOPUP
+            INTERNET
+        }
+        class InputField {
+            +String fieldName
+            +String validationRule
+            +boolean isRequired
+        }
+    }
+
+    namespace PaymentProcessing {
+        class Payment {
+            +String idempotencyKey
+            +String billerReference
+            +Money amount
+            +Money serviceFee
+            +Money totalAmount
+            +PaymentStatus status
+            +int retryCount
+            +DateTime createdAt
+            +DateTime updatedAt
+            +initiate() void
+            +holdFunds() void
+            +sendToBiller() void
+            +complete() void
+            +reject() void
+            +fail() void
+            +refund() void
+        }
+        class PaymentStatus {
+            <<enumeration>>
+            INITIATED
+            FUNDS_HELD
+            SENT_TO_BILLER
+            COMPLETED
+            REJECTED
+            FAILED
+            UNKNOWN
+            REFUNDED
+        }
+        class BillInquiry {
+            +Money billAmount
+            +Money calculatedFee
+            +Money totalDue
+        }
+        class RefundRequest {
+            +String reason
+            +RefundStatus status
+            +DateTime requestedAt
+        }
+        class Refund {
+            +Money amount
+            +DateTime timestamp
+            +RefundStatus status
+            +String idempotencyKey
+        }
+        class RefundStatus {
+            <<enumeration>>
+            PENDING
+            APPROVED
+            REJECTED
+            COMPLETED
+        }
+    }
+
+    namespace FeesAndCommissions {
+        class FeeRule {
+            +FeeCalculationStrategy strategy
+            +calculate(Money amount) Money
+        }
+        class FeeCalculationStrategy {
+            <<abstract>>
+            +calculate(Money amount) Money
+        }
+        class FixedFee {
+            +Money fixedAmount
+        }
+        class PercentageFee {
+            +Decimal percentage
+            +Money minFee
+        }
+        class TieredFee {
+            +Money tier1Limit
+            +Money tier1Fee
+            +Money tier2Fee
+        }
+        class Promotion {
+            +DateTime startDate
+            +DateTime endDate
+            +boolean isApplied
+        }
+        class Commission {
+            +Decimal percentage
+            +Money amount
+            +DateTime creditedAt
+        }
+    }
+
+    namespace FraudAndAudit {
+        class FraudRule {
+            +FraudRuleType ruleType
+            +Decimal threshold
+            +int blockDurationMinutes
+            +evaluate(User user) boolean
+        }
+        class FraudRuleType {
+            <<enumeration>>
+            DAILY_LIMIT
+            SINGLE_PAYMENT_LIMIT
+            VELOCITY
+            BLOCKED_ACCOUNT
+        }
+        class AuditLog {
+            +String actor
+            +DateTime timestamp
+            +String action
+            +String targetEntity
+            +String reason
+        }
+    }
+
+    namespace Notifications {
+        class Notification {
+            +NotificationChannel channel
+            +NotificationStatus status
+            +int retryCount
+            +DateTime sentAt
+        }
+        class NotificationChannel {
+            <<enumeration>>
+            SMS
+            EMAIL
+            PUSH
+        }
+        class NotificationStatus {
+            <<enumeration>>
+            PENDING
+            SENT
+            FAILED
+            UNDELIVERED
+        }
+        class MessageTemplate {
+            +String event
+            +NotificationChannel channel
+            +String content
+        }
+    }
+
+    namespace Reconciliation {
+        class SettlementFile {
+            +DateTime receivedAt
+            +Money totalAmount
+            +SettlementStatus status
+        }
+        class SettlementStatus {
+            <<enumeration>>
+            RECEIVED
+            PROCESSED
+            FAILED
+        }
+        class ReconciliationReport {
+            +DateTime generatedAt
+            +Money totalMatched
+            +Money totalMismatched
+        }
+        class ReconciliationDiscrepancy {
+            +DiscrepancyType discrepancyType
+            +Money amount
+            +boolean resolved
+        }
+        class DiscrepancyType {
+            <<enumeration>>
+            MISSING_IN_PAYLINK
+            MISSING_IN_SETTLEMENT
+            AMOUNT_MISMATCH
+        }
+    }
+
+    %% Inheritance Relationships
+    User <|-- Customer
+    User <|-- Agent
+    User <|-- SupportEmployee
+    User <|-- Admin
+    FeeCalculationStrategy <|-- FixedFee
+    FeeCalculationStrategy <|-- PercentageFee
+    FeeCalculationStrategy <|-- TieredFee
+
+    %% Accounts & Wallet Relationships
+    User "1" *-- "1" Wallet : has
+    Wallet "1" *-- "0..*" LedgerEntry : records when user-wallet entry
+    Wallet "1" *-- "0..*" Hold : manages
+    Wallet "1" *-- "0..*" TopUp : fundedBy
+
+    %% Biller Catalog Relationships
+    Biller "1" *-- "1..*" Service : offers
+    Service "1" *-- "0..*" InputField : requires
+
+    %% Payment Processing Relationships
+    Customer "1" --> "0..*" Payment : initiates
+    Agent "1" --> "0..*" Payment : processes
+    Payment "1" --> "1" Service : paysFor
+    Payment "1" --> "0..1" BillInquiry : basedOn
+    Payment "1" --> "0..*" RefundRequest : receives requests (completed-payment workflow)
+    RefundRequest "1" --> "0..1" Refund : approved request produces transaction
+    Payment "1" *-- "0..*" Refund : records refund transactions
+
+    %% Fees & Commissions Relationships
+    Service "1" --> "0..*" FeeRule : has effective-dated rules
+    FeeRule "1" --> "1" FeeCalculationStrategy : uses
+    Service "1" --> "0..*" Promotion : features
+    Payment "1" --> "0..1" Commission : earns
+
+    %% Fraud & Audit Relationships
+    User "1" --> "0..*" AuditLog : triggers
+    Wallet "1" --> "0..*" AuditLog : affects
+    Payment "1" --> "0..*" AuditLog : affects
+
+    %% Notifications Relationships
+    Payment "1" --> "0..*" Notification : sends
+    MessageTemplate "1" --> "0..*" Notification : formats
+
+    %% Biller Integration Relationships
+    BillerAdapter <|.. ElectroCoAdapter
+    BillerAdapter <|.. AquaCoAdapter
+    BillerAdapter <|.. TopUpNetAdapter
+    BillerAdapterFactory ..> BillerAdapter : creates
+    Payment ..> BillerAdapter : uses through integration module
+
+    %% Reconciliation Relationships
+    Biller "1" --> "0..*" SettlementFile : provides
+    SettlementFile "1" *-- "1" ReconciliationReport : produces
+    ReconciliationReport "1" *-- "0..*" ReconciliationDiscrepancy : contains
+    ReconciliationDiscrepancy "1" --> "0..1" Payment : relatesTo

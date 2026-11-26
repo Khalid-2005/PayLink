@@ -1,0 +1,123 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam actorStyle awesome
+
+actor Visitor
+actor Customer
+actor Agent
+actor "Support Employee" as Support
+actor Admin
+actor "Biller Systems" as Billers
+actor "Identity Verification Provider" as IDP
+actor "Notification Provider" as Notify
+
+rectangle "PayLink System" {
+  usecase "Register Account" as UC_Register
+  usecase "Send Registration OTP" as UC_OTP
+  usecase "Verify Phone Number" as UC_Verify
+  usecase "Authenticate" as UC_Login
+  usecase "Upgrade Verification Level" as UC_Upgrade
+
+  usecase "View Wallet Balance\nand Transaction History" as UC_Wallet
+  usecase "Top Up Wallet" as UC_Topup
+  usecase "Record Wallet Credit" as UC_Credit
+
+  usecase "Browse Billers and\nRequired Fields" as UC_Browse
+  usecase "Inquire About Bill" as UC_Inquiry
+  usecase "Calculate Service Fee" as UC_Fee
+  usecase "Pay Bill" as UC_Pay
+  usecase "Validate Payment Eligibility" as UC_Eligibility
+  usecase "Hold / Capture / Release Funds" as UC_Funds
+  usecase "Pay Bill on Behalf\nof Customer" as UC_AgentPay
+  usecase "Credit Agent Commission" as UC_Commission
+  usecase "Receive Payment Outcome" as UC_Outcome
+  usecase "Process Biller Callback" as UC_Callback
+  usecase "Re-query Unknown Payment" as UC_Requery
+  usecase "Run Nightly Reconciliation" as UC_Recon
+
+  usecase "Request Refund for\nCompleted Payment" as UC_RefundRequest
+  usecase "Review Refund Request" as UC_RefundReview
+  usecase "Process Approved Refund\nwith Biller" as UC_RefundProcess
+  usecase "Track Refund Status" as UC_RefundTrack
+  usecase "Release Hold after\nConfirmed Failed Payment" as UC_ReleaseFailed
+
+  usecase "Search Payment History" as UC_Search
+  usecase "Block / Unblock Account" as UC_Block
+  usecase "Review Reconciliation Report" as UC_ReviewRecon
+  usecase "Manage Billers and Services" as UC_ManageBillers
+  usecase "Configure Fees, Promotions\nand Limits" as UC_Config
+  usecase "View Daily Statistics" as UC_Stats
+  usecase "Send SMS Notification" as UC_SMS
+  usecase "Send Email Notification" as UC_Email
+  usecase "Send Push Notification" as UC_Push
+  usecase "Retry Failed SMS / Email" as UC_Retry
+}
+
+Visitor -- UC_Register
+Customer -- UC_Verify
+Customer -- UC_Login
+Customer -- UC_Upgrade
+Customer -- UC_Wallet
+Customer -- UC_Topup
+Customer -- UC_Browse
+Customer -- UC_Inquiry
+Customer -- UC_Pay
+Customer -- UC_RefundRequest
+Customer -- UC_RefundTrack
+Agent -- UC_Login
+Agent -- UC_Topup
+Agent -- UC_AgentPay
+Support -- UC_Login
+Support -- UC_Search
+Support -- UC_Block
+Support -- UC_RefundReview
+Support -- UC_ReviewRecon
+Admin -- UC_Login
+Admin -- UC_ManageBillers
+Admin -- UC_Config
+Admin -- UC_Stats
+
+Billers -- UC_Inquiry
+Billers -- UC_Pay
+Billers -- UC_Callback
+Billers -- UC_Requery
+Billers -- UC_Recon
+Billers -- UC_RefundProcess
+IDP -- UC_Upgrade
+Notify -- UC_SMS
+Notify -- UC_Email
+Notify -- UC_Push
+
+UC_Register ..> UC_OTP : <<include>>
+UC_Inquiry ..> UC_Fee : <<include>>
+UC_Pay ..> UC_Eligibility : <<include>>
+UC_Pay ..> UC_Fee : <<include>>
+UC_Pay ..> UC_Funds : <<include>>
+UC_Pay ..> UC_Outcome : <<include>>
+UC_AgentPay ..> UC_Pay : <<include>>
+UC_Topup ..> UC_Credit : <<include>>
+UC_RefundProcess ..> UC_RefundReview : <<extend>> [approved]
+UC_Commission ..> UC_AgentPay : <<extend>> [payment completed]
+UC_ReleaseFailed ..> UC_Funds : <<extend>> [biller failure confirmed]
+UC_Outcome ..> UC_SMS : <<include>>
+UC_Outcome ..> UC_Push : <<include>>
+UC_Retry ..> UC_SMS : <<extend>> [delivery failed]
+UC_Retry ..> UC_Email : <<extend>> [delivery failed]
+
+note right of UC_ReleaseFailed
+  This releases a previously held amount
+  after a failed payment is confirmed.
+  It is not a refund of a completed payment.
+end note
+note right of UC_RefundRequest
+  FR-27: customer requests refund of a
+  Completed payment; Support reviews it;
+  wallet is credited only after biller confirms.
+end note
+note bottom of UC_Callback
+  TopUpNet sends asynchronous callbacks.
+  Duplicate callback IDs are ignored and logged.
+end note
+@enduml

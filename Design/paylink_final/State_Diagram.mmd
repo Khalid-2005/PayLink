@@ -1,0 +1,21 @@
+stateDiagram-v2
+    [*] --> Initiated
+
+    Initiated --> FundsHeld : ValidationPassed
+    Initiated --> Rejected : FraudOrLimitOrFundsCheckFailed
+
+    FundsHeld --> SentToBiller : SubmitPayment
+    SentToBiller --> Completed : BillerConfirmedSuccess
+    SentToBiller --> Failed : BillerConfirmedRefusal
+    SentToBiller --> Unknown : NoResponseWithin10Seconds
+
+    state "Unknown (funds remain held)" as Unknown
+    Unknown --> Completed : CallbackOrRequeryConfirmsSuccess
+    Unknown --> Failed : CallbackOrReconciliationConfirmsFailure
+    Unknown --> Unknown : PendingOrUnreachable / keep hold
+
+    Failed --> Refunded : HoldReleasedAndLedgerReversalPosted
+
+    Rejected --> [*]
+    Completed --> [*]
+    Refunded --> [*]
