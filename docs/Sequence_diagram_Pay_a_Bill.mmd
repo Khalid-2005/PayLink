@@ -10,49 +10,78 @@ sequenceDiagram
     participant EB as External Biller (ElectroCo)
     participant N as Notifications
 
-    C->>PP: Enter meter number
-    PP->>BC: Validate meter & get biller details
+    C->>PP: Bill inquiry (service, meter number)
+    PP->>BC: Validate service active + required fields
     BC-->>PP: Biller details (ElectroCo)
-    PP->>BI: Query due amount
-    BI->>EB: Get bill details (meter)
-    EB-->>BI: Due amount
-    BI-->>PP: Due amount
-    PP-->>C: Display due amount
+    PP->>BI: Inquiry (meter)
+    BI->>EB: Get bill details (REST/JSON)
+    alt Valid bill returned
+        EB-->>BI: Due amount + biller bill ref
+        BI-->>PP: Due amount
+        PP->>FC: Calculate fee (electricity 2.50 EGP)
+        opt Promotion active for biller (FR-16)
+            FC-->>FC: Fee = 0
+        end
+        FC-->>PP: Fee + Total (principal + fee)
+        PP-->>C: Bill amount, fee, total (inquiry ref)
+    else Biller error / invalid bill (FR-8)
+        EB-->>BI: Error
+        BI-->>PP: Inquiry error
+        PP-->>C: Inquiry failed - no payment started
+    end
 
-    C->>PP: Request fee calculation
-    PP->>FC: Calculate service fee & total
-    FC-->>PP: Fee (2.50 EGP), Total Amount
-    PP-->>C: Display fee & total
-
-    C->>PP: Submit payment (Idempotency Key)
-    alt Idempotency Key is Duplicate
-        PP-->>C: Return original result
-    else Idempotency Key is New
-        Note over PP: State: Initiated
-        PP->>FR: Verify daily limit, velocity (max 5/60s), blocked status
-        
-        alt Fraud Check Fails OR Insufficient Funds
-            FR-->>PP: Rejected (Reason)
+    C->>PP: Confirm payment (inquiry ref, idempotency key)
+    alt Idempotency key already used (FR-10)
+        PP-->>C: Original result / current state - no second charge
+    else New key
+        Note over PP: State: Initiated - generate payment reference, persist key
+        PP->>FR: Record attempt + check block, velocity, single and daily limits
+        Note over FR: All attempts count (>5 in rolling 60s = 10 min block)<br/>Single 5 - 10,000 EGP<br/>Daily completed principal only, Egypt local day<br/>5,000 basic / 30,000 verified
+        alt Blocked / velocity / limit exceeded
+            FR-->>PP: Check failed (reason)
             Note over PP: State: Rejected
-            PP-->>C: Payment Failed
-        else Fraud & Funds OK
+            PP-->>C: Rejected + reason
+        else Checks pass
             FR-->>PP: Approved
-            PP->>AW: Check balance & hold funds (Ledger entry: available -> held)
-            AW-->>PP: Funds Held
-            Note over PP: State: FundsHeld
-
-            Note over PP: State: SentToBiller
-            PP->>BI: Send payment (Unique Ref)
-            BI->>EB: Process payment
-            EB-->>BI: Success
-            BI-->>PP: Confirmation
-            Note over PP: State: Completed
-
-            PP->>AW: Convert hold to final charge, credit fee income & agent commission, write audit log
-            AW-->>PP: Finalized
-
-            PP-)N: Send SMS & Push notification (Async)
-            Note right of N: Notification failure does not roll back payment
-            PP-->>C: Payment Success Receipt
+            PP->>AW: Atomic check-and-hold TOTAL (ledger available to held + audit)
+            alt Insufficient available funds
+                AW-->>PP: Insufficient funds
+                Note over PP: State: Rejected
+                PP-->>C: Rejected - insufficient funds
+            else Funds held
+                AW-->>PP: Held
+                Note over PP: State: FundsHeld
+                PP->>BI: Send payment (unique PayLink ref)
+                Note over PP: State: SentToBiller
+                BI->>EB: Process payment
+                alt Biller confirms
+                    EB-->>BI: Success + biller ref
+                    BI-->>PP: Confirmation
+                    Note over PP: State: Completed
+                    PP->>AW: Post charge (held to biller) + fee income (ledger + audit)
+                    opt Agent-assisted payment (FR-17)
+                        PP->>FC: Commission = 40% of fee, 2 dp
+                        FC-->>PP: Commission
+                        PP->>AW: Credit agent wallet (ledger + audit)
+                    end
+                    PP-)N: SMS + Push - success (async)
+                    PP-->>C: Success receipt (payment ref)
+                else Biller refuses (FR-9 / FR-12)
+                    EB-->>BI: Declined + error code
+                    BI-->>PP: Refusal + reason
+                    Note over PP: State: Failed
+                    PP->>AW: Release hold (held to available, ledger + audit)
+                    Note over PP: State: Refunded
+                    PP-)N: SMS + Push - failure + reason (async)
+                    PP-->>C: Payment failed + reason
+                else No response within 10 seconds (FR-13)
+                    BI-->>PP: Timeout
+                    Note over PP: State: Unknown - funds remain held
+                    PP-)N: SMS + Push - still processing
+                    PP-->>C: Payment pending
+                    Note over PP: Re-query at 1, 5, 15 min, then reconciliation<br/>Never auto-refund an Unknown payment
+                end
+            end
         end
     end
+    Note right of N: Notification failure never rolls back a payment (FR-23)
