@@ -1,0 +1,125 @@
+sequenceDiagram
+    autonumber
+    actor C as Customer / Agent
+    participant PP as Payment Processing
+    participant BC as Biller Catalog
+    participant FR as Fraud and Limits
+    participant FC as Fee Calculation
+    participant AW as Accounts and Wallet Ledger
+    participant BI as Biller Integration Adapter
+    participant EB as External Biller
+    participant CB as Callback Handler
+    participant RC as Reconciliation
+    participant N as Notification Service
+
+    C->>PP: Inquire(service, required fields)
+    PP->>BC: Validate active service and required fields
+    BC-->>PP: Biller configuration and protocol
+    PP->>BI: Inquire(biller, input)
+    BI->>EB: Biller-specific inquiry (REST/JSON or SOAP/XML)
+    EB-->>BI: Bill amount and bill reference / error
+    BI-->>PP: Normalized inquiry result
+    alt Inquiry successful
+        PP->>FC: Calculate applicable fee
+        FC-->>PP: Fee and total amount
+        PP-->>C: Bill amount, fee, total, inquiry reference
+    else Inquiry failed
+        PP-->>C: Inquiry error; no payment created
+    end
+
+    C->>PP: Confirm payment(inquiry reference, idempotency key)
+    PP->>PP: Atomically register idempotency key
+    alt Duplicate idempotency key
+        PP-->>C: Return original payment state/result; do not process again
+    else New payment request
+        PP->>FR: Record attempt and validate block, velocity and payment limits
+        alt Eligibility rejected
+            FR-->>PP: Rejected with reason
+            PP-->>C: Payment rejected; no hold and no biller call
+        else Eligible
+            FR-->>PP: Approved
+            PP->>FC: Calculate final fee and total
+            FC-->>PP: Final fee and total
+            PP->>AW: Atomic hold(total amount, payment reference)
+            alt Insufficient available funds
+                AW-->>PP: Hold rejected
+                PP-->>C: Payment rejected; insufficient funds
+            else Hold created
+                AW-->>PP: Hold created; ledger and audit recorded
+                PP->>BI: Submit payment with unique PayLink reference
+                Note over PP: State: FundsHeld -> SentToBiller
+                BI->>EB: Submit bill payment using biller protocol
+                alt Biller confirms success within 10 seconds
+                    EB-->>BI: Success and biller reference
+                    BI-->>PP: Confirmed success
+                    PP->>AW: Capture hold and post ledger entries
+                    opt Agent-assisted payment
+                        PP->>AW: Credit agent commission (40% of service fee)
+                    end
+                    PP->>N: Send SMS and Push success notification
+                    PP-->>C: Payment completed receipt
+                else Biller explicitly refuses within 10 seconds
+                    EB-->>BI: Refusal and reason
+                    BI-->>PP: Confirmed refusal
+                    PP->>AW: Release hold once; post reversal ledger entry
+                    PP->>N: Send SMS and Push failure notification
+                    PP-->>C: Payment failed with reason
+                else No response within 10 seconds
+                    BI-->>PP: Timeout / outcome unknown
+                    Note over PP,AW: State becomes Unknown. Funds remain held. No automatic release.
+                    PP->>N: Send SMS and Push pending notification
+                    PP-->>C: Payment is still being processed
+                    par TopUpNet asynchronous callback (when applicable)
+                        EB-->>CB: Callback(payment reference, outcome, callback id)
+                        CB->>PP: Validate signature and deduplicate callback id
+                        alt New valid callback
+                            PP->>PP: Apply outcome only if current state is Unknown
+                            alt Callback confirms success
+                                PP->>AW: Capture hold once; post ledger entries
+                                PP->>N: Send SMS and Push success notification
+                            else Callback confirms failure
+                                PP->>AW: Release hold once; post reversal ledger entry
+                                PP->>N: Send SMS and Push failure notification
+                            end
+                            CB-->>EB: Callback acknowledged
+                        else Duplicate or invalid callback
+                            CB->>PP: Record duplicate/invalid callback; no financial action
+                            CB-->>EB: Acknowledge or reject according to callback contract
+                        end
+                    and Scheduled status re-queries
+                        loop Up to 3 re-queries at +1, +5 and +15 minutes while state remains Unknown
+                            PP->>BI: Query payment outcome using documented biller adapter contract
+                            BI->>EB: Biller-specific status inquiry, if supported by agreed mock contract
+                            EB-->>BI: Confirmed success / confirmed failure / pending / unavailable
+                            BI-->>PP: Normalized status
+                            alt Confirmed success and state still Unknown
+                                PP->>AW: Capture hold once; post ledger entries
+                                PP->>N: Send SMS and Push success notification
+                            else Confirmed failure and state still Unknown
+                                PP->>AW: Release hold once; post reversal ledger entry
+                                PP->>N: Send SMS and Push failure notification
+                            else Pending or unavailable
+                                Note over PP,AW: Keep Unknown and keep funds held; continue schedule
+                            end
+                        end
+                    end
+                    opt Still Unknown after all re-queries
+                        PP->>RC: Include payment in nightly reconciliation
+                        RC->>EB: Compare settlement data by payment/biller reference and amount
+                        EB-->>RC: Settlement evidence
+                        RC-->>PP: Confirmed received / confirmed not received / unresolved
+                        alt Confirmed received
+                            PP->>AW: Capture hold once
+                            PP->>N: Send SMS and Push success notification
+                        else Confirmed not received
+                            PP->>AW: Release hold once
+                            PP->>N: Send SMS and Push failure notification
+                        else Unresolved discrepancy
+                            PP->>PP: Keep Unknown and escalate for investigation
+                        end
+                    end
+                end
+            end
+        end
+    end
+    Note over N: Notification delivery failure does not reverse or change the payment financial state. SMS/email retries follow FR-23.
