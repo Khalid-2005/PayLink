@@ -2,23 +2,22 @@
 import uuid
 
 import pytest
-from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, func
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
-from app.main import app as fastapi_app
+from app.core.security import create_access_token
 from app.database.base import Base
 from app.database.connection import get_db
-from app.core.security import create_access_token
+from app.main import app as fastapi_app
 from app.models.audit_log import AuditLog
 from app.models.user import UserAccount, UserRole
 from app.services.user_management import (
+    UserManagementConflictError,
     UserNotFoundError,
     UserPermissionError,
-    UserManagementConflictError,
     block_user,
     unblock_user,
 )

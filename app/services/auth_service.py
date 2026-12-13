@@ -7,19 +7,17 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from argon2.exceptions import VerifyMismatchError, VerificationError
-from app.core.security import create_access_token
-
 from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError, VerifyMismatchError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import create_access_token
 from app.models.otp_verification import OtpVerification
 from app.models.user import UserAccount, UserRole, VerificationLevel
 from app.models.user_credential import UserCredential
 from app.schemas.auth import RegisterRequest
-
 
 logger = logging.getLogger(__name__)
 

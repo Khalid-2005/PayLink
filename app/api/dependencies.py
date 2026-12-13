@@ -9,7 +9,6 @@ from app.core.security import decode_access_token
 from app.database.connection import get_db
 from app.models.user import UserAccount, UserRole
 
-
 bearer_scheme = HTTPBearer(auto_error=False)
 
 

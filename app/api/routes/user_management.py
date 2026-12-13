@@ -12,13 +12,12 @@ from app.schemas.user_management import (
     UserManagementResponse,
 )
 from app.services.user_management import (
-    block_user,
-    unblock_user,
+    UserManagementConflictError,
     UserNotFoundError,
     UserPermissionError,
-    UserManagementConflictError,
+    block_user,
+    unblock_user,
 )
-
 
 router = APIRouter(
     prefix="/api/v1/users",

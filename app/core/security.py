@@ -6,7 +6,6 @@ from uuid import UUID
 import jwt
 from jwt import InvalidTokenError
 
-
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 

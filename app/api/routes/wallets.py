@@ -33,7 +33,6 @@ from app.services.wallet_service import (
     release_wallet_hold,
 )
 
-
 router = APIRouter(
     prefix="/api/v1/wallets",
     tags=["Wallets"],

@@ -1,5 +1,5 @@
-from uuid import UUID
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 import pytest
 from argon2 import PasswordHasher
@@ -13,7 +13,6 @@ from app.database.base import Base
 from app.database.connection import get_db
 from app.main import app
 from app.models.otp_verification import OtpVerification
-from app.models.user import UserAccount
 from app.models.user_credential import UserCredential
 from app.schemas.auth import RegisterRequest
 from app.services.auth_service import (

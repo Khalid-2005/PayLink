@@ -10,9 +10,9 @@ import app.models  # noqa: F401
 from app.database.base import Base
 from app.models.user import UserAccount, VerificationLevel
 from app.services.national_id_verification import (
-    verify_customer_national_id,
-    NationalIdRejectedError,
     NationalIdProviderUnavailableError,
+    NationalIdRejectedError,
+    verify_customer_national_id,
 )
 
 

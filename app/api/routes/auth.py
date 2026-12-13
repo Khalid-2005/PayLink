@@ -3,38 +3,34 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-
 from app.schemas.auth import (
-    RegisterRequest,
-    RegisterResponse,
-    VerifyOtpRequest,
-    VerifyOtpResponse,
-    ResendOtpRequest,
-    NationalIdVerificationRequest,
-    NationalIdVerificationResponse,
     LoginRequest,
     LoginResponse,
+    NationalIdVerificationRequest,
+    NationalIdVerificationResponse,
+    RegisterRequest,
+    RegisterResponse,
+    ResendOtpRequest,
+    VerifyOtpRequest,
+    VerifyOtpResponse,
 )
-
 from app.services.auth_service import (
-    register_user,
-    verify_user_otp,
-    resend_user_otp,
-    login_user,
     AuthError,
     DuplicateAccountError,
-    InvalidOtpError,
     InvalidCredentialsError,
+    InvalidOtpError,
     OtpResendCooldownError,
     OtpResendLimitError,
+    login_user,
+    register_user,
+    resend_user_otp,
+    verify_user_otp,
 )
-
 from app.services.national_id_verification import (
-    verify_customer_national_id,
-    NationalIdRejectedError,
     NationalIdProviderUnavailableError,
+    NationalIdRejectedError,
+    verify_customer_national_id,
 )
-
 
 router = APIRouter(
     prefix="/api/v1/auth",

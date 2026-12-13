@@ -1,11 +1,10 @@
 
 from fastapi import FastAPI
 
-from app.api.routes.user_management import router as user_management_router
 from app.api.routes.auth import router as auth_router
-from app.api.routes.wallets import router as wallets_router
 from app.api.routes.billers import router as billers_router
-
+from app.api.routes.user_management import router as user_management_router
+from app.api.routes.wallets import router as wallets_router
 
 app = FastAPI(
     title="PayLink API",
