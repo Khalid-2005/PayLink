@@ -1,7 +1,15 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_roles
@@ -36,6 +44,19 @@ def _translate_error(exc: Exception) -> HTTPException:
     raise exc
 
 
+def _audit_context(
+    http_request: Request,
+    actor: UserAccount,
+) -> dict:
+    return {
+        "actor_user_id": actor.id,
+        "actor_role": actor.role.value,
+        "ip_address": (
+            http_request.client.host if http_request.client else None
+        ),
+    }
+
+
 # Biller management
 
 
@@ -46,13 +67,15 @@ def _translate_error(exc: Exception) -> HTTPException:
 )
 def create_biller(
     request: BillerCreate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_biller(
             db,
             request.model_dump(),
+            **_audit_context(http_request, actor),
         )
     except (catalog.CatalogConflictError, ValueError) as exc:
         raise _translate_error(exc) from exc
@@ -81,14 +104,16 @@ def get_biller(
 def update_biller(
     biller_id: UUID,
     request: BillerUpdate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_biller(
             db,
             biller_id,
             request.model_dump(exclude_unset=True),
+            **_audit_context(http_request, actor),
         )
     except (
         catalog.CatalogNotFoundError,
@@ -101,11 +126,16 @@ def update_biller(
 @router.patch("/billers/{biller_id}/deactivate", response_model=BillerRead)
 def deactivate_biller(
     biller_id: UUID,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
-        return catalog.deactivate_biller(db, biller_id)
+        return catalog.deactivate_biller(
+            db,
+            biller_id,
+            **_audit_context(http_request, actor),
+        )
     except catalog.CatalogNotFoundError as exc:
         raise _translate_error(exc) from exc
 
@@ -121,14 +151,16 @@ def deactivate_biller(
 def create_service(
     biller_id: UUID,
     request: BillerServiceCreate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_service(
             db,
             biller_id,
             request.model_dump(),
+            **_audit_context(http_request, actor),
         )
     except (
         catalog.CatalogNotFoundError,
@@ -172,14 +204,16 @@ def get_service(
 def update_service(
     service_id: UUID,
     request: BillerServiceUpdate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_service(
             db,
             service_id,
             request.model_dump(exclude_unset=True),
+            **_audit_context(http_request, actor),
         )
     except (
         catalog.CatalogNotFoundError,
@@ -195,11 +229,16 @@ def update_service(
 )
 def deactivate_service(
     service_id: UUID,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
-        return catalog.deactivate_service(db, service_id)
+        return catalog.deactivate_service(
+            db,
+            service_id,
+            **_audit_context(http_request, actor),
+        )
     except catalog.CatalogNotFoundError as exc:
         raise _translate_error(exc) from exc
 
@@ -215,14 +254,16 @@ def deactivate_service(
 def create_input_field(
     service_id: UUID,
     request: ServiceInputFieldCreate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_input_field(
             db,
             service_id,
             request.model_dump(),
+            **_audit_context(http_request, actor),
         )
     except (
         catalog.CatalogNotFoundError,
@@ -267,14 +308,16 @@ def get_input_field(
 def update_input_field(
     field_id: UUID,
     request: ServiceInputFieldUpdate,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_input_field(
             db,
             field_id,
             request.model_dump(exclude_unset=True),
+            **_audit_context(http_request, actor),
         )
     except (
         catalog.CatalogNotFoundError,
@@ -290,11 +333,16 @@ def update_input_field(
 )
 def delete_input_field(
     field_id: UUID,
+    http_request: Request,
     db: Session = Depends(get_db),
-    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
+    actor: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
-        catalog.delete_input_field(db, field_id)
+        catalog.delete_input_field(
+            db,
+            field_id,
+            **_audit_context(http_request, actor),
+        )
     except (
         catalog.CatalogNotFoundError,
         catalog.CatalogConflictError,
