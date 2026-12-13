@@ -25,7 +25,13 @@ class NationalIdVerificationProvider:
 
 
 class MockNationalIdVerificationProvider(NationalIdVerificationProvider):
-    """Development provider. Accepts any non-empty National ID."""
+    """
+    Development-only mock provider.
+
+    This does not perform real government identity verification.
+    The service separately checks that the submitted ID matches
+    the ID registered to the authenticated account.
+    """
 
     def verify(self, national_id: str) -> bool:
         return bool(national_id.strip())
@@ -52,7 +58,16 @@ def verify_customer_national_id(
         if user.verification_level == VerificationLevel.VERIFIED:
             raise NationalIdRejectedError("User is already verified.")
 
-        accepted = provider.verify(submitted_national_id)
+        normalized_submitted_id = submitted_national_id.strip()
+        normalized_registered_id = user.national_id.strip()
+
+        if normalized_submitted_id != normalized_registered_id:
+            raise NationalIdRejectedError(
+                "The submitted National ID does not match "
+                "the ID registered to this account."
+            )
+
+        accepted = provider.verify(normalized_submitted_id)
 
         if not accepted:
             raise NationalIdRejectedError(

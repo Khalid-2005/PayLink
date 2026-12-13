@@ -1,7 +1,5 @@
 
-"""Add missing positive ledger constraint."""
-
-from alembic import op
+"""Preserve migration history after duplicate ledger constraint fix."""
 
 revision = "a84cb5b6d256"
 down_revision = "33d708402e3a"
@@ -10,16 +8,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.create_check_constraint(
-        "ck_ledger_amount_positive",
-        "ledger_entry",
-        "amount > 0",
-    )
+    """The positive ledger constraint is created by an earlier migration."""
+    pass
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "ck_ledger_amount_positive",
-        "ledger_entry",
-        type_="check",
-    )
+    """The earlier migration owns removal of the constraint."""
+    pass

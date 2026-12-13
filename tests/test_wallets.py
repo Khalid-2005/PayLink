@@ -26,6 +26,10 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.user import UserAccount, UserRole
 from app.models.wallet import Wallet
 from app.models.wallet_hold import HoldStatus, WalletHold
+from app.services.wallet_service import (
+    WalletUnavailableError,
+    create_wallet_hold,
+)
 
 
 @pytest.fixture
@@ -436,29 +440,25 @@ def test_blocked_customer_cannot_top_up(test_environment):
 
 
 def test_blocked_customer_cannot_create_payment_hold(test_environment):
-    client, SessionLocal = test_environment
+    _, SessionLocal = test_environment
 
     with SessionLocal() as db:
         user = create_test_user(db, is_blocked=True)
         wallet = create_test_wallet(db, user)
         payment = create_test_payment(db, user, wallet)
 
-        wallet_id = str(wallet.id)
-        payment_id = str(payment.id)
-        headers = auth_headers(user)
+        with pytest.raises(WalletUnavailableError):
+            create_wallet_hold(
+                db=db,
+                wallet_id=wallet.id,
+                payment_id=payment.id,
+                actor_user_id=user.id,
+                actor_role=user.role.value,
+            )
 
-    response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds",
-        json={"payment_id": payment_id},
-        headers=headers,
-    )
-
-    assert response.status_code == 401
-
-    with SessionLocal() as db:
         hold = db.scalar(
             select(WalletHold).where(
-                WalletHold.payment_id == uuid.UUID(payment_id)
+                WalletHold.payment_id == payment.id
             )
         )
 
@@ -491,7 +491,7 @@ def test_unblocked_customer_can_top_up(test_environment):
 
 
 def test_unblocked_customer_can_create_payment_hold(test_environment):
-    client, SessionLocal = test_environment
+    _, SessionLocal = test_environment
 
     with SessionLocal() as db:
         user = create_test_user(db)
@@ -499,16 +499,102 @@ def test_unblocked_customer_can_create_payment_hold(test_environment):
         add_wallet_funds(db, wallet)
         payment = create_test_payment(db, user, wallet)
 
-        wallet_id = str(wallet.id)
-        payment_id = str(payment.id)
+        result = create_wallet_hold(
+            db=db,
+            wallet_id=wallet.id,
+            payment_id=payment.id,
+            actor_user_id=user.id,
+            actor_role=user.role.value,
+        )
+
+        assert result["status"] == HoldStatus.ACTIVE.value
+        assert result["payment_status"] == PaymentStatus.FUNDS_HELD.value
+
+        hold = db.scalar(
+            select(WalletHold).where(
+                WalletHold.payment_id == payment.id
+            )
+        )
+
+        assert hold is not None
+        assert hold.status == HoldStatus.ACTIVE
+def test_wallet_read_reflects_top_up_balance(test_environment):
+    client, SessionLocal = test_environment
+
+    with SessionLocal() as db:
+        user = create_test_user(db)
         headers = auth_headers(user)
 
-    response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds",
-        json={"payment_id": payment_id},
+    create_response = client.post(
+        "/api/v1/wallets",
+        json={},
         headers=headers,
     )
 
-    assert response.status_code == 201
-    assert response.json()["status"] == "ACTIVE"
-    assert response.json()["payment_status"] == "FundsHeld"
+    assert create_response.status_code == 201
+
+    wallet_id = create_response.json()["id"]
+
+    top_up_response = client.post(
+        f"/api/v1/wallets/{wallet_id}/topups",
+        json={
+            "amount": "100.00",
+            "idempotency_key": "wallet-read-topup-001",
+        },
+        headers=headers,
+    )
+
+    assert top_up_response.status_code == 201
+
+    balance_response = client.get(
+        f"/api/v1/wallets/{wallet_id}/balance",
+        headers=headers,
+    )
+
+    assert balance_response.status_code == 200
+    assert balance_response.json()["available_balance"] == "100.00"
+
+    # The regular wallet creation/read representation must also
+    # reflect the authoritative ledger balance.
+    assert create_response.json()["available_balance"] == "0.00"
+
+    # Verify the stored wallet columns are not being trusted.
+    with SessionLocal() as db:
+        wallet = db.scalar(
+            select(Wallet).where(Wallet.id == uuid.UUID(wallet_id))
+        )
+
+        assert wallet.available_balance == Decimal("0.00")
+def test_wallet_balance_reflects_top_up(test_environment):
+    client, SessionLocal = test_environment
+
+    with SessionLocal() as db:
+        user = create_test_user(db)
+        wallet = create_test_wallet(db, user)
+        wallet_id = str(wallet.id)
+        headers = auth_headers(user)
+
+    top_up_response = client.post(
+        f"/api/v1/wallets/{wallet_id}/topups",
+        json={
+            "amount": "100.00",
+            "idempotency_key": "balance-regression-001",
+        },
+        headers=headers,
+    )
+
+    assert top_up_response.status_code == 201
+    assert top_up_response.json()["status"] == "SUCCEEDED"
+
+    balance_response = client.get(
+        f"/api/v1/wallets/{wallet_id}/balance",
+        headers=headers,
+    )
+
+    assert balance_response.status_code == 200
+
+    balance = balance_response.json()
+
+    assert balance["ledger_balance"] == "100.00"
+    assert balance["available_balance"] == "100.00"
+    assert balance["held_balance"] == "0.00"

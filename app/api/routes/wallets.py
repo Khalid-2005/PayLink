@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -15,22 +14,16 @@ from app.schemas.wallet import (
     LedgerHistoryRead,
     WalletBalanceRead,
     WalletCreateRequest,
-    WalletHoldCreateRequest,
-    WalletHoldOperationRead,
     WalletRead,
 )
 from app.services.wallet_service import (
-    HoldConflictError,
     IdempotencyConflictError,
     PaymentFailedError,
     WalletUnavailableError,
-    capture_wallet_hold,
     create_card_top_up,
     create_wallet_for_user,
-    create_wallet_hold,
     get_wallet_balance,
     get_wallet_transactions,
-    release_wallet_hold,
 )
 
 router = APIRouter(
@@ -70,6 +63,20 @@ def _get_accessible_wallet(
         )
 
     return wallet
+
+
+def _wallet_read_data(db: Session, wallet: Wallet) -> dict:
+    balance = get_wallet_balance(db, wallet.id)
+
+    return {
+        "id": wallet.id,
+        "user_id": wallet.user_id,
+        "currency": wallet.currency,
+        "available_balance": balance["available_balance"],
+        "held_balance": balance["held_balance"],
+        "status": wallet.status.value,
+        "version": wallet.version,
+    }
 
 
 @router.post(
@@ -123,7 +130,8 @@ def create_wallet(
         )
 
     try:
-        return create_wallet_for_user(db, target_user_id)
+        wallet = create_wallet_for_user(db, target_user_id)
+        return _wallet_read_data(db, wallet)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WalletUnavailableError as exc:
@@ -203,86 +211,3 @@ def card_top_up(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.post(
-    "/{wallet_id}/holds",
-    response_model=WalletHoldOperationRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_hold(
-    wallet_id: UUID,
-    request: WalletHoldCreateRequest,
-    db: Session = Depends(get_db),
-    current_user: UserAccount = Depends(get_current_user),
-):
-    _get_accessible_wallet(db, wallet_id, current_user)
-
-    try:
-        return create_wallet_hold(
-            db=db,
-            wallet_id=wallet_id,
-            payment_id=request.payment_id,
-            actor_user_id=current_user.id,
-            actor_role=current_user.role.value,
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (HoldConflictError, IdempotencyConflictError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except WalletUnavailableError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.post(
-    "/{wallet_id}/holds/{hold_id}/capture",
-    response_model=WalletHoldOperationRead,
-)
-def capture_hold(
-    wallet_id: UUID,
-    hold_id: UUID,
-    db: Session = Depends(get_db),
-    current_user: UserAccount = Depends(get_current_user),
-):
-    _get_accessible_wallet(db, wallet_id, current_user)
-
-    try:
-        return capture_wallet_hold(
-            db=db,
-            wallet_id=wallet_id,
-            hold_id=hold_id,
-            actor_user_id=current_user.id,
-            actor_role=current_user.role.value,
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except HoldConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@router.post(
-    "/{wallet_id}/holds/{hold_id}/release",
-    response_model=WalletHoldOperationRead,
-)
-def release_hold(
-    wallet_id: UUID,
-    hold_id: UUID,
-    db: Session = Depends(get_db),
-    current_user: UserAccount = Depends(get_current_user),
-):
-    _get_accessible_wallet(db, wallet_id, current_user)
-
-    try:
-        return release_wallet_hold(
-            db=db,
-            wallet_id=wallet_id,
-            hold_id=hold_id,
-            actor_user_id=current_user.id,
-            actor_role=current_user.role.value,
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except HoldConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc

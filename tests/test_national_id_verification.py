@@ -2,12 +2,16 @@
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
+from app.core.security import create_access_token
 from app.database.base import Base
+from app.database.connection import get_db
+from app.main import app
 from app.models.user import UserAccount, VerificationLevel
 from app.services.national_id_verification import (
     NationalIdProviderUnavailableError,
@@ -59,6 +63,24 @@ def customer(db):
     db.refresh(user)
 
     return user
+
+
+@pytest.fixture
+def client(db, monkeypatch):
+    monkeypatch.setenv(
+        "PAYLINK_JWT_SECRET",
+        "test-jwt-secret-that-is-at-least-32-characters-long",
+    )
+
+    def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
 
 
 class AcceptingProvider:
@@ -125,3 +147,81 @@ def test_unknown_user_is_rejected(db):
             submitted_national_id="12345678901234",
             provider=AcceptingProvider(),
         )
+
+
+def test_mismatched_national_id_is_rejected(db, customer):
+    with pytest.raises(NationalIdRejectedError):
+        verify_customer_national_id(
+            db=db,
+            user_id=customer.id,
+            submitted_national_id="99999999999999",
+            provider=AcceptingProvider(),
+        )
+
+    db.refresh(customer)
+
+    assert customer.verification_level == VerificationLevel.BASIC
+
+
+def test_national_id_endpoint_requires_authentication(client):
+    response = client.post(
+        "/api/v1/auth/verify-national-id",
+        json={"national_id": "12345678901234"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_national_id_endpoint_verifies_authenticated_customer(
+    client,
+    customer,
+):
+    token = create_access_token(customer.id)
+
+    response = client.post(
+        "/api/v1/auth/verify-national-id",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"national_id": "12345678901234"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == str(customer.id)
+    assert response.json()["verification_level"] == "VERIFIED"
+
+
+def test_national_id_endpoint_cannot_verify_another_customer(
+    client,
+    db,
+    customer,
+):
+    another_customer = UserAccount(
+        full_name="Another Customer",
+        phone_number="01012345679",
+        email="another@example.com",
+        national_id="99999999999999",
+        is_active=True,
+        verification_level=VerificationLevel.BASIC,
+    )
+
+    db.add(another_customer)
+    db.commit()
+    db.refresh(another_customer)
+
+    token = create_access_token(customer.id)
+
+    response = client.post(
+        "/api/v1/auth/verify-national-id",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "user_id": str(another_customer.id),
+            "national_id": another_customer.national_id,
+        },
+    )
+
+    assert response.status_code == 400
+
+    db.refresh(customer)
+    db.refresh(another_customer)
+
+    assert customer.verification_level == VerificationLevel.BASIC
+    assert another_customer.verification_level == VerificationLevel.BASIC

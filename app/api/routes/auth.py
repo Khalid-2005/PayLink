@@ -2,7 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
 from app.database.connection import get_db
+from app.models.user import UserAccount
 from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -137,12 +139,13 @@ def resend_otp(
 )
 def verify_national_id(
     request: NationalIdVerificationRequest,
+    current_user: UserAccount = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     try:
         user = verify_customer_national_id(
             db=db,
-            user_id=request.user_id,
+            user_id=current_user.id,
             submitted_national_id=request.national_id,
         )
 

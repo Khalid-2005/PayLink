@@ -4,7 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import require_roles
 from app.database.connection import get_db
+from app.models.user import UserAccount, UserRole
 from app.schemas.biller import (
     BillerCreate,
     BillerRead,
@@ -34,6 +36,9 @@ def _translate_error(exc: Exception) -> HTTPException:
     raise exc
 
 
+# Biller management
+
+
 @router.post(
     "/billers",
     response_model=BillerRead,
@@ -42,6 +47,7 @@ def _translate_error(exc: Exception) -> HTTPException:
 def create_biller(
     request: BillerCreate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_biller(
@@ -76,6 +82,7 @@ def update_biller(
     biller_id: UUID,
     request: BillerUpdate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_biller(
@@ -95,11 +102,15 @@ def update_biller(
 def deactivate_biller(
     biller_id: UUID,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.deactivate_biller(db, biller_id)
     except catalog.CatalogNotFoundError as exc:
         raise _translate_error(exc) from exc
+
+
+# Biller service management
 
 
 @router.post(
@@ -111,6 +122,7 @@ def create_service(
     biller_id: UUID,
     request: BillerServiceCreate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_service(
@@ -161,6 +173,7 @@ def update_service(
     service_id: UUID,
     request: BillerServiceUpdate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_service(
@@ -183,11 +196,15 @@ def update_service(
 def deactivate_service(
     service_id: UUID,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.deactivate_service(db, service_id)
     except catalog.CatalogNotFoundError as exc:
         raise _translate_error(exc) from exc
+
+
+# Service input field management
 
 
 @router.post(
@@ -199,6 +216,7 @@ def create_input_field(
     service_id: UUID,
     request: ServiceInputFieldCreate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.create_input_field(
@@ -250,6 +268,7 @@ def update_input_field(
     field_id: UUID,
     request: ServiceInputFieldUpdate,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         return catalog.update_input_field(
@@ -272,6 +291,7 @@ def update_input_field(
 def delete_input_field(
     field_id: UUID,
     db: Session = Depends(get_db),
+    _: UserAccount = Depends(require_roles(UserRole.ADMIN)),
 ):
     try:
         catalog.delete_input_field(db, field_id)

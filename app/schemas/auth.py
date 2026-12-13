@@ -43,7 +43,6 @@ class AuthUserRead(BaseModel):
 
 
 class NationalIdVerificationRequest(BaseModel):
-    user_id: UUID
     national_id: str = Field(min_length=1, max_length=30)
 
 
@@ -52,8 +51,6 @@ class NationalIdVerificationResponse(BaseModel):
     verification_level: str
     message: str
 
-
-# Login schemas
 
 class LoginRequest(BaseModel):
     phone_number: str = Field(min_length=5, max_length=30)

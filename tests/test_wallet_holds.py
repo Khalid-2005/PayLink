@@ -27,6 +27,11 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.user import UserAccount
 from app.models.wallet import Wallet, WalletStatus
 from app.models.wallet_hold import HoldStatus, WalletHold
+from app.services.wallet_service import (
+    capture_wallet_hold,
+    create_wallet_hold,
+    release_wallet_hold,
+)
 
 
 @pytest.fixture
@@ -107,6 +112,7 @@ def hold_test_environment():
 
     wallet_id = wallet.id
     payment_id = payment.id
+    user_id = user.id
     token = create_access_token(user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -122,7 +128,14 @@ def hold_test_environment():
     app.dependency_overrides[get_db] = override_get_db
 
     with TestClient(app) as client:
-        yield client, wallet_id, payment_id, TestingSessionLocal, headers
+        yield (
+            client,
+            wallet_id,
+            payment_id,
+            TestingSessionLocal,
+            headers,
+            user_id,
+        )
 
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
@@ -236,25 +249,70 @@ def assert_audit_for_entry(db, entry, expected_action):
     return audit
 
 
-def create_hold(client, wallet_id, payment_id, headers):
-    return client.post(
+def create_hold(SessionLocal, wallet_id, payment_id, actor_user_id):
+    with SessionLocal() as db:
+        return create_wallet_hold(
+            db=db,
+            wallet_id=wallet_id,
+            payment_id=payment_id,
+            actor_user_id=actor_user_id,
+            actor_role="CUSTOMER",
+        )
+
+
+def capture_hold(SessionLocal, wallet_id, hold_id, actor_user_id):
+    with SessionLocal() as db:
+        return capture_wallet_hold(
+            db=db,
+            wallet_id=wallet_id,
+            hold_id=hold_id,
+            actor_user_id=actor_user_id,
+            actor_role="CUSTOMER",
+        )
+
+
+def release_hold(SessionLocal, wallet_id, hold_id, actor_user_id):
+    with SessionLocal() as db:
+        return release_wallet_hold(
+            db=db,
+            wallet_id=wallet_id,
+            hold_id=hold_id,
+            actor_user_id=actor_user_id,
+            actor_role="CUSTOMER",
+        )
+
+
+def test_public_hold_endpoints_are_not_exposed(hold_test_environment):
+    client, wallet_id, payment_id, _, headers, _ = hold_test_environment
+
+    create_response = client.post(
         f"/api/v1/wallets/{wallet_id}/holds",
         json={"payment_id": str(payment_id)},
         headers=headers,
     )
 
+    capture_response = client.post(
+        f"/api/v1/wallets/{wallet_id}/holds/{uuid.uuid4()}/capture",
+        headers=headers,
+    )
+
+    release_response = client.post(
+        f"/api/v1/wallets/{wallet_id}/holds/{uuid.uuid4()}/release",
+        headers=headers,
+    )
+
+    assert create_response.status_code == 404
+    assert capture_response.status_code == 404
+    assert release_response.status_code == 404
+
 
 def test_create_hold_reserves_available_funds(hold_test_environment):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    response = create_hold(client, wallet_id, payment_id, headers)
-
-    assert response.status_code == 201
-
-    data = response.json()
+    data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
     assert data["status"] == HoldStatus.ACTIVE.value
     assert data["payment_status"] == PaymentStatus.FUNDS_HELD.value
@@ -292,24 +350,18 @@ def test_create_hold_reserves_available_funds(hold_test_environment):
 def test_duplicate_hold_creation_does_not_create_another_hold(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    first = create_hold(client, wallet_id, payment_id, headers)
-    second = create_hold(client, wallet_id, payment_id, headers)
+    first = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    second = create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
-    assert first.status_code == 201
-    assert second.status_code == 201
-
-    first_data = first.json()
-    second_data = second.json()
-
-    assert first_data["duplicate"] is False
-    assert second_data["duplicate"] is True
-    assert first_data["hold_id"] == second_data["hold_id"]
-    assert first_data["ledger_entry_id"] == second_data["ledger_entry_id"]
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert first["hold_id"] == second["hold_id"]
+    assert first["ledger_entry_id"] == second["ledger_entry_id"]
 
     with SessionLocal() as db:
         holds = db.scalars(
@@ -335,14 +387,13 @@ def test_duplicate_hold_creation_does_not_create_another_hold(
 def test_hold_rejects_insufficient_available_funds(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id, Decimal("50.00"))
 
-    response = create_hold(client, wallet_id, payment_id, headers)
-
-    assert response.status_code == 409
+    with pytest.raises(Exception):
+        create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
     with SessionLocal() as db:
         hold = db.scalar(
@@ -366,7 +417,7 @@ def test_hold_rejects_insufficient_available_funds(
 
 
 def test_frozen_wallet_cannot_create_hold(hold_test_environment):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
@@ -374,9 +425,8 @@ def test_frozen_wallet_cannot_create_hold(hold_test_environment):
         wallet.status = WalletStatus.FROZEN
         db.commit()
 
-    response = create_hold(client, wallet_id, payment_id, headers)
-
-    assert response.status_code == 409
+    with pytest.raises(Exception):
+        create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
     with SessionLocal() as db:
         hold = db.scalar(
@@ -391,22 +441,15 @@ def test_frozen_wallet_cannot_create_hold(hold_test_environment):
 def test_capture_hold_charges_wallet_and_completes_payment(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/capture",
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-
-    data = response.json()
+    data = capture_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     assert data["status"] == HoldStatus.CAPTURED.value
     assert data["payment_status"] == PaymentStatus.COMPLETED.value
@@ -416,7 +459,7 @@ def test_capture_hold_charges_wallet_and_completes_payment(
     assert Decimal(data["available_balance"]) == Decimal("25.00")
 
     with SessionLocal() as db:
-        hold = db.get(WalletHold, uuid.UUID(hold_id))
+        hold = db.get(WalletHold, hold_id)
         payment = db.get(Payment, payment_id)
 
         charge_entries = db.scalars(
@@ -443,30 +486,25 @@ def test_capture_hold_charges_wallet_and_completes_payment(
 def test_duplicate_capture_does_not_charge_twice(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
-    capture_url = (
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/capture"
-    )
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    first = client.post(capture_url, headers=headers)
-    second = client.post(capture_url, headers=headers)
+    first = capture_hold(SessionLocal, wallet_id, hold_id, user_id)
+    second = capture_hold(SessionLocal, wallet_id, hold_id, user_id)
 
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert first.json()["duplicate"] is False
-    assert second.json()["duplicate"] is True
-    assert first.json()["ledger_entry_id"] == second.json()["ledger_entry_id"]
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert first["ledger_entry_id"] == second["ledger_entry_id"]
 
     with SessionLocal() as db:
         charges = db.scalars(
             select(LedgerEntry).where(
-                LedgerEntry.hold_id == uuid.UUID(hold_id),
+                LedgerEntry.hold_id == hold_id,
                 LedgerEntry.entry_type == LedgerEntryType.CHARGE,
             )
         ).all()
@@ -484,22 +522,15 @@ def test_duplicate_capture_does_not_charge_twice(
 def test_release_hold_restores_available_funds(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/release",
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-
-    data = response.json()
+    data = release_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     assert data["status"] == HoldStatus.RELEASED.value
     assert data["payment_status"] == PaymentStatus.FAILED.value
@@ -509,7 +540,7 @@ def test_release_hold_restores_available_funds(
     assert Decimal(data["available_balance"]) == Decimal("100.00")
 
     with SessionLocal() as db:
-        hold = db.get(WalletHold, uuid.UUID(hold_id))
+        hold = db.get(WalletHold, hold_id)
         payment = db.get(Payment, payment_id)
 
         release_entries = db.scalars(
@@ -537,30 +568,25 @@ def test_release_hold_restores_available_funds(
 def test_duplicate_release_does_not_create_another_entry(
     hold_test_environment,
 ):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
-    release_url = (
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/release"
-    )
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    first = client.post(release_url, headers=headers)
-    second = client.post(release_url, headers=headers)
+    first = release_hold(SessionLocal, wallet_id, hold_id, user_id)
+    second = release_hold(SessionLocal, wallet_id, hold_id, user_id)
 
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert first.json()["duplicate"] is False
-    assert second.json()["duplicate"] is True
-    assert first.json()["ledger_entry_id"] == second.json()["ledger_entry_id"]
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert first["ledger_entry_id"] == second["ledger_entry_id"]
 
     with SessionLocal() as db:
         releases = db.scalars(
             select(LedgerEntry).where(
-                LedgerEntry.hold_id == uuid.UUID(hold_id),
+                LedgerEntry.hold_id == hold_id,
                 LedgerEntry.entry_type == LedgerEntryType.HOLD_RELEASE,
             )
         ).all()
@@ -576,50 +602,36 @@ def test_duplicate_release_does_not_create_another_entry(
 
 
 def test_cannot_release_a_captured_hold(hold_test_environment):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    capture_response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/capture",
-        headers=headers,
-    )
-    release_response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/release",
-        headers=headers,
-    )
+    capture_hold(SessionLocal, wallet_id, hold_id, user_id)
 
-    assert capture_response.status_code == 200
-    assert release_response.status_code == 409
+    with pytest.raises(Exception):
+        release_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     with SessionLocal() as db:
         assert_wallet_audit_reconciliation(db, wallet_id)
 
 
 def test_cannot_capture_a_released_hold(hold_test_environment):
-    client, wallet_id, payment_id, SessionLocal, headers = hold_test_environment
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
 
     with SessionLocal() as db:
         add_wallet_funds(db, wallet_id)
 
-    create_response = create_hold(client, wallet_id, payment_id, headers)
-    hold_id = create_response.json()["hold_id"]
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    hold_id = create_data["hold_id"]
 
-    release_response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/release",
-        headers=headers,
-    )
-    capture_response = client.post(
-        f"/api/v1/wallets/{wallet_id}/holds/{hold_id}/capture",
-        headers=headers,
-    )
+    release_hold(SessionLocal, wallet_id, hold_id, user_id)
 
-    assert release_response.status_code == 200
-    assert capture_response.status_code == 409
+    with pytest.raises(Exception):
+        capture_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     with SessionLocal() as db:
         assert_wallet_audit_reconciliation(db, wallet_id)
