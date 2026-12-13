@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import app.models
+import app.models  # noqa: F401
 from app.main import app as fastapi_app
 from app.database.base import Base
 from app.database.connection import get_db

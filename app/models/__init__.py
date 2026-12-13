@@ -21,3 +21,28 @@ from app.models.user import UserAccount
 from app.models.user_credential import UserCredential
 from app.models.wallet import Wallet
 from app.models.wallet_hold import WalletHold
+
+__all__ = [
+    "AuditLog",
+    "Biller",
+    "BillerService",
+    "FeeRule",
+    "FeeTier",
+    "LedgerEntry",
+    "LimitRule",
+    "NotificationLog",
+    "NotificationTemplate",
+    "OtpVerification",
+    "Payment",
+    "PaymentFieldValue",
+    "Promotion",
+    "ReconciliationDiscrepancy",
+    "ReconciliationReport",
+    "Refund",
+    "ServiceInputField",
+    "SettlementFile",
+    "UserAccount",
+    "UserCredential",
+    "Wallet",
+    "WalletHold",
+]

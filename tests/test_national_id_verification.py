@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import app.models
+import app.models  # noqa: F401
 from app.database.base import Base
 from app.models.user import UserAccount, VerificationLevel
 from app.services.national_id_verification import (
