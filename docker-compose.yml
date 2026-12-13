@@ -7,6 +7,8 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      PAYLINK_OTP_SECRET: paylink-school-project-development-secret-123456
+      PAYLINK_JWT_SECRET: paylink-school-project-jwt-development-secret-123456789
     depends_on:
       db:
         condition: service_healthy

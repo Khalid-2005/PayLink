@@ -14,6 +14,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink_dev
+          POSTGRES_DB: paylink
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@localhost:5432/paylink
+      PAYLINK_OTP_SECRET: paylink-ci-otp-secret-for-testing
+      PAYLINK_JWT_SECRET: paylink-ci-jwt-secret-for-testing-only-123456789
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
