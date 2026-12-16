@@ -30,11 +30,16 @@ async def upload_settlement_file(
         raise HTTPException(status_code=413, detail="CSV file is empty or exceeds 5 MB")
     try:
         result = ReconciliationService().reconcile(
-            db, biller_id, file_name, settlement_date,
+            db,
+            biller_id,
+            file_name,
+            settlement_date,
             StringIO(raw.decode("utf-8-sig")),
         )
     except UnicodeDecodeError as exc:
-        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+        raise HTTPException(
+            status_code=400, detail="CSV must be UTF-8 encoded"
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
