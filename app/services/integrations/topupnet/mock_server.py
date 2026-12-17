@@ -43,6 +43,7 @@ def create_topupnet_router(callback_url: str | None = None) -> APIRouter:
     endpoint, authentication and event contract.
     """
     router = APIRouter(prefix="/mock-billers/topupnet", tags=["Mock TopUpNet"])
+
     transactions: dict[UUID, TopUpTransaction] = {}
     callbacks: dict[UUID, dict] = {}
     lock = Lock()
@@ -57,53 +58,76 @@ def create_topupnet_router(callback_url: str | None = None) -> APIRouter:
             callback_url=payload.callback_url or callback_url,
             accepted_at=datetime.now(UTC),
         )
+
         with lock:
             transactions[transaction.transaction_id] = transaction
+
         return {
             "transaction_id": str(transaction.transaction_id),
             "status": "accepted",
             "payment_reference": transaction.payment_reference,
-            "message": "Top-up accepted; final result will arrive asynchronously.",
+            "message": ("Top-up accepted; final result will arrive asynchronously."),
         }
 
     @router.post("/transactions/{transaction_id}/callback")
-    def trigger_callback(transaction_id: UUID, payload: CallbackRequest):
+    def trigger_callback(
+        transaction_id: UUID,
+        payload: CallbackRequest,
+    ):
+        # The entire check-create-store operation must be atomic.
         with lock:
             transaction = transactions.get(transaction_id)
+
             if transaction is None:
-                raise HTTPException(status_code=404, detail="Transaction not found")
-            if transaction_id in callbacks:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Transaction not found",
+                )
+
+            existing_callback = callbacks.get(transaction_id)
+
+            if existing_callback is not None:
                 return {
                     "status": "callback_generated",
-                    "callback": callbacks[transaction_id],
+                    "callback": existing_callback,
                     "duplicate_delivery": True,
                 }
+
+            callback = {
+                "callback_id": str(uuid4()),
+                "transaction_id": str(transaction.transaction_id),
+                "payment_reference": transaction.payment_reference,
+                "phone_number": transaction.phone_number,
+                "amount": str(transaction.amount),
+                "status": payload.result.value,
+                "failure_reason": payload.failure_reason,
+                "occurred_at": datetime.now(UTC).isoformat(),
+            }
+
+            # Save callback and transaction state before releasing the lock.
+            callbacks[transaction_id] = callback
+
             transactions[transaction_id] = transaction.model_copy(
                 update={"callback_sent": True}
             )
-        callback = {
-            "callback_id": str(uuid4()),
-            "transaction_id": str(transaction.transaction_id),
-            "payment_reference": transaction.payment_reference,
-            "phone_number": transaction.phone_number,
-            "amount": str(transaction.amount),
-            "status": payload.result.value,
-            "failure_reason": payload.failure_reason,
-            "occurred_at": datetime.now(UTC).isoformat(),
-        }
-        with lock:
-            callbacks[transaction_id] = callback
-        return {
-            "status": "callback_generated",
-            "callback": callback,
-            "duplicate_delivery": False,
-        }
+
+            return {
+                "status": "callback_generated",
+                "callback": callback,
+                "duplicate_delivery": False,
+            }
 
     @router.get("/transactions/{transaction_id}")
     def get_transaction(transaction_id: UUID):
-        transaction = transactions.get(transaction_id)
-        if transaction is None:
-            raise HTTPException(status_code=404, detail="Transaction not found")
-        return transaction
+        with lock:
+            transaction = transactions.get(transaction_id)
+
+            if transaction is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Transaction not found",
+                )
+
+            return transaction
 
     return router

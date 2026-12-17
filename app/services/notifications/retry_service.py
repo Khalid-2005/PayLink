@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -21,7 +22,10 @@ class RetryBatchResult:
 
 
 class NotificationRetryService:
-    """Processes due notification retries; invoke from a scheduler/worker.
+    """Process due notification retries safely across concurrent workers.
+
+    PostgreSQL row locking ensures that multiple workers do not process
+    the same notification simultaneously.
 
     The assignment specifies three additional attempts but not their timing.
     The default delays (1, 5, 15 minutes) are configurable implementation
@@ -35,13 +39,20 @@ class NotificationRetryService:
     ) -> None:
         if len(retry_delays) != 3 or any(delay <= 0 for delay in retry_delays):
             raise ValueError("retry_delays must contain three positive delays")
+
         self.providers = providers
         self.retry_delays = retry_delays
 
     def process_due(
-        self, db: Session, now: datetime | None = None, batch_size: int = 100
+        self,
+        db: Session,
+        now: datetime | None = None,
+        batch_size: int = 100,
     ) -> RetryBatchResult:
         current = now or datetime.now(UTC)
+
+        # Claim due notifications atomically.
+        # Workers skip rows already locked by other workers.
         due_logs = db.scalars(
             select(NotificationLog)
             .where(
@@ -49,18 +60,27 @@ class NotificationRetryService:
                 NotificationLog.next_retry_at.is_not(None),
                 NotificationLog.next_retry_at <= current,
             )
-            .order_by(NotificationLog.next_retry_at, NotificationLog.created_at)
+            .order_by(
+                NotificationLog.next_retry_at,
+                NotificationLog.created_at,
+            )
             .limit(batch_size)
+            .with_for_update(skip_locked=True)
         ).all()
 
-        sent = pending = undelivered = 0
+        sent = 0
+        pending = 0
+        undelivered = 0
+
         for log in due_logs:
             payload = db.scalar(
                 select(NotificationDeliveryPayload).where(
                     NotificationDeliveryPayload.notification_log_id == log.id
                 )
             )
+
             provider = self.providers.get(log.channel)
+
             if payload is None or provider is None:
                 log.retry_count = 3
                 log.status = NotificationStatus.UNDELIVERED
@@ -71,11 +91,17 @@ class NotificationRetryService:
 
             try:
                 provider.send(
-                    OutboundMessage(log.recipient, payload.subject, payload.body)
+                    OutboundMessage(
+                        log.recipient,
+                        payload.subject,
+                        payload.body,
+                    )
                 )
+
             except (ProviderDeliveryError, ValueError, LookupError) as exc:
                 log.retry_count += 1
                 log.last_error = str(exc)[:1000]
+
                 if log.retry_count >= 3:
                     log.status = NotificationStatus.UNDELIVERED
                     log.next_retry_at = None
@@ -85,6 +111,7 @@ class NotificationRetryService:
                         seconds=self.retry_delays[log.retry_count]
                     )
                     pending += 1
+
             else:
                 log.retry_count += 1
                 log.status = NotificationStatus.SENT
@@ -93,5 +120,12 @@ class NotificationRetryService:
                 log.next_retry_at = None
                 sent += 1
 
+        # Commit releases all claimed row locks.
         db.commit()
-        return RetryBatchResult(len(due_logs), sent, pending, undelivered)
+
+        return RetryBatchResult(
+            processed=len(due_logs),
+            sent=sent,
+            pending=pending,
+            undelivered=undelivered,
+        )
