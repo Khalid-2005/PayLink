@@ -1,5 +1,6 @@
 
 from app.models.audit_log import AuditLog
+from app.models.bill_inquiry import BillInquiry
 from app.models.biller import Biller
 from app.models.biller_service import BillerService
 from app.models.fee_rule import FeeRule
@@ -11,6 +12,7 @@ from app.models.notification_template import NotificationTemplate
 from app.models.otp_verification import OtpVerification
 from app.models.payment import Payment
 from app.models.payment_field_value import PaymentFieldValue
+from app.models.payment_status_history import PaymentStatusHistory
 from app.models.promotion import Promotion
 from app.models.reconciliation_discrepancy import ReconciliationDiscrepancy
 from app.models.reconciliation_report import ReconciliationReport
@@ -26,6 +28,7 @@ __all__ = [
     "AuditLog",
     "Biller",
     "BillerService",
+    "BillInquiry",
     "FeeRule",
     "FeeTier",
     "LedgerEntry",
@@ -35,6 +38,7 @@ __all__ = [
     "OtpVerification",
     "Payment",
     "PaymentFieldValue",
+    "PaymentStatusHistory",
     "Promotion",
     "ReconciliationDiscrepancy",
     "ReconciliationReport",

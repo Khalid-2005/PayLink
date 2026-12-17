@@ -56,7 +56,10 @@ class Payment(Base):
         ForeignKey("wallet.id"), nullable=False
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("user_account.id"), nullable=False
+        ForeignKey("user_account.id"), nullable=False, index=True
+    )
+    inquiry_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bill_inquiry.id"), unique=True, nullable=True
     )
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user_account.id"), nullable=True
@@ -85,6 +88,7 @@ class Payment(Base):
         payment_status_type,
         default=PaymentStatus.INITIATED,
         nullable=False,
+        index=True,
     )
 
     retry_count: Mapped[int] = mapped_column(
@@ -98,6 +102,16 @@ class Payment(Base):
     )
     failure_code: Mapped[str | None] = mapped_column(
         String(100), nullable=True
+    )
+    failure_reason: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+
+    unknown_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
     )
 
     created_at: Mapped[datetime] = mapped_column(
