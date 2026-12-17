@@ -2,16 +2,23 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.biller import Biller, BillerCategory
 from app.models.biller_service import BillerService
 from app.models.fee_rule import FeeRule, FeeType
 from app.models.fee_tier import FeeTier
 from app.models.promotion import Promotion
+from app.schemas.configuration import (
+    validate_fee_rule_invariants,
+    validate_reason,
+)
+from app.services.audit_service import commit_with_audit, snapshot_entity
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -28,6 +35,18 @@ DEFAULT_INTERNET_THRESHOLD = Decimal("200.00")
 
 class FeeConfigurationError(Exception):
     """Raised when no applicable fee rule/promotion can price a bill."""
+
+
+class FeeRuleNotFoundError(Exception):
+    pass
+
+
+class FeeRuleValidationError(ValueError):
+    pass
+
+
+class FeeRuleConflictError(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -431,3 +450,285 @@ def seed_zero_fee_promotion(
     db.refresh(promotion)
 
     return promotion, True
+
+
+def _fee_rule_conflict(_: IntegrityError) -> FeeRuleConflictError:
+    return FeeRuleConflictError(
+        "The requested fee rule change conflicts with existing data."
+    )
+
+
+def _fee_rule_snapshot(rule: FeeRule) -> dict[str, Any]:
+    snapshot = snapshot_entity(rule)
+    sorted_tiers = sorted(
+        rule.tiers,
+        key=lambda tier: (tier.from_amount, tier.to_amount, str(tier.id)),
+    )
+    snapshot["tiers"] = [snapshot_entity(tier) for tier in sorted_tiers]
+    return snapshot
+
+
+def _build_fee_tiers(raw_tiers: list[Any]) -> list[FeeTier]:
+    tiers: list[FeeTier] = []
+    for raw in raw_tiers:
+        if isinstance(raw, FeeTier):
+            tiers.append(
+                FeeTier(
+                    from_amount=raw.from_amount,
+                    to_amount=raw.to_amount,
+                    fee_amount=raw.fee_amount,
+                    percentage_rate=raw.percentage_rate,
+                )
+            )
+        elif isinstance(raw, dict):
+            tiers.append(
+                FeeTier(
+                    from_amount=raw["from_amount"],
+                    to_amount=raw["to_amount"],
+                    fee_amount=raw["fee_amount"],
+                    percentage_rate=raw.get(
+                        "percentage_rate", Decimal("0.0000")
+                    ),
+                )
+            )
+        else:
+            tiers.append(
+                FeeTier(
+                    from_amount=raw.from_amount,
+                    to_amount=raw.to_amount,
+                    fee_amount=raw.fee_amount,
+                    percentage_rate=raw.percentage_rate,
+                )
+            )
+    tiers.sort(key=lambda tier: (tier.from_amount, tier.to_amount))
+    return tiers
+
+
+def _require_service(db: Session, service_id: uuid.UUID) -> BillerService:
+    service = db.get(BillerService, service_id)
+    if service is None:
+        raise FeeRuleNotFoundError("Service not found.")
+    return service
+
+
+def list_fee_rules(
+    db: Session,
+    *,
+    service_id: uuid.UUID | None = None,
+    include_inactive: bool = False,
+) -> list[FeeRule]:
+    statement = (
+        select(FeeRule)
+        .options(selectinload(FeeRule.tiers))
+        .order_by(
+            FeeRule.effective_from.desc(),
+            FeeRule.created_at.desc(),
+            FeeRule.id.desc(),
+        )
+    )
+    if service_id is not None:
+        statement = statement.where(FeeRule.service_id == service_id)
+    if not include_inactive:
+        statement = statement.where(FeeRule.is_active.is_(True))
+
+    return list(db.scalars(statement).all())
+
+
+def get_fee_rule(db: Session, rule_id: uuid.UUID) -> FeeRule:
+    rule = db.scalar(
+        select(FeeRule)
+        .options(selectinload(FeeRule.tiers))
+        .where(FeeRule.id == rule_id)
+    )
+    if rule is None:
+        raise FeeRuleNotFoundError("Fee rule not found.")
+    return rule
+
+
+def create_fee_rule(
+    db: Session,
+    data: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> FeeRule:
+    clean_reason = validate_reason(reason)
+    service = _require_service(db, data["service_id"])
+
+    effective_from = data.get("effective_from") or _today_in_egypt()
+    tiers = _build_fee_tiers(data.get("tiers") or [])
+
+    try:
+        validate_fee_rule_invariants(
+            fee_type=data["fee_type"],
+            fixed_amount=data.get("fixed_amount"),
+            percentage_rate=data.get("percentage_rate"),
+            min_fee=data.get("min_fee"),
+            effective_from=effective_from,
+            effective_to=data.get("effective_to"),
+            tiers=tiers,
+        )
+    except ValueError as exc:
+        raise FeeRuleValidationError(str(exc)) from exc
+
+    rule = FeeRule(
+        service_id=service.id,
+        fee_type=data["fee_type"],
+        fixed_amount=data.get("fixed_amount"),
+        percentage_rate=data.get("percentage_rate"),
+        min_fee=data.get("min_fee"),
+        effective_from=effective_from,
+        effective_to=data.get("effective_to"),
+        is_active=data.get("is_active", True),
+        created_by=actor_user_id,
+        created_at=datetime.now(timezone.utc),
+        tiers=tiers,
+    )
+    db.add(rule)
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="FEE_RULE_CREATE",
+        entity_type="FeeRule",
+        entity=rule,
+        before_state={},
+        reason=clean_reason,
+        ip_address=ip_address,
+        after_state_fn=lambda: _fee_rule_snapshot(rule),
+        on_conflict=_fee_rule_conflict,
+    )
+
+    return get_fee_rule(db, rule.id)
+
+
+def update_fee_rule(
+    db: Session,
+    rule_id: uuid.UUID,
+    data: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> FeeRule:
+    clean_reason = validate_reason(reason)
+    rule = get_fee_rule(db, rule_id)
+    before_state = _fee_rule_snapshot(rule)
+
+    payload = {k: v for k, v in data.items() if k != "reason"}
+
+    if "service_id" in payload:
+        if payload["service_id"] is None:
+            raise FeeRuleValidationError("service_id cannot be null.")
+        _require_service(db, payload["service_id"])
+
+    for non_null_key in ("fee_type", "effective_from", "is_active"):
+        if non_null_key in payload and payload[non_null_key] is None:
+            raise FeeRuleValidationError(f"{non_null_key} cannot be null.")
+
+    merged_service_id = payload.get("service_id", rule.service_id)
+    merged_fee_type = payload.get("fee_type", rule.fee_type)
+    merged_fixed_amount = (
+        payload["fixed_amount"]
+        if "fixed_amount" in payload
+        else rule.fixed_amount
+    )
+    merged_percentage_rate = (
+        payload["percentage_rate"]
+        if "percentage_rate" in payload
+        else rule.percentage_rate
+    )
+    merged_min_fee = (
+        payload["min_fee"] if "min_fee" in payload else rule.min_fee
+    )
+    merged_effective_from = payload.get("effective_from", rule.effective_from)
+    merged_effective_to = (
+        payload["effective_to"]
+        if "effective_to" in payload
+        else rule.effective_to
+    )
+    merged_is_active = payload.get("is_active", rule.is_active)
+
+    has_tiers_update = "tiers" in payload
+    merged_tiers = (
+        _build_fee_tiers(payload["tiers"] or [])
+        if has_tiers_update
+        else list(rule.tiers)
+    )
+
+    try:
+        validate_fee_rule_invariants(
+            fee_type=merged_fee_type,
+            fixed_amount=merged_fixed_amount,
+            percentage_rate=merged_percentage_rate,
+            min_fee=merged_min_fee,
+            effective_from=merged_effective_from,
+            effective_to=merged_effective_to,
+            tiers=merged_tiers,
+        )
+    except ValueError as exc:
+        raise FeeRuleValidationError(str(exc)) from exc
+
+    rule.service_id = merged_service_id
+    rule.fee_type = merged_fee_type
+    rule.fixed_amount = merged_fixed_amount
+    rule.percentage_rate = merged_percentage_rate
+    rule.min_fee = merged_min_fee
+    rule.effective_from = merged_effective_from
+    rule.effective_to = merged_effective_to
+    rule.is_active = merged_is_active
+
+    if has_tiers_update:
+        rule.tiers = merged_tiers
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="FEE_RULE_UPDATE",
+        entity_type="FeeRule",
+        entity=rule,
+        before_state=before_state,
+        reason=clean_reason,
+        ip_address=ip_address,
+        after_state_fn=lambda: _fee_rule_snapshot(rule),
+        on_conflict=_fee_rule_conflict,
+    )
+
+    return get_fee_rule(db, rule.id)
+
+
+def deactivate_fee_rule(
+    db: Session,
+    rule_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> FeeRule:
+    clean_reason = validate_reason(reason)
+    rule = get_fee_rule(db, rule_id)
+    before_state = _fee_rule_snapshot(rule)
+
+    rule.is_active = False
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="FEE_RULE_DEACTIVATE",
+        entity_type="FeeRule",
+        entity=rule,
+        before_state=before_state,
+        reason=clean_reason,
+        ip_address=ip_address,
+        after_state_fn=lambda: _fee_rule_snapshot(rule),
+        on_conflict=_fee_rule_conflict,
+    )
+
+    return get_fee_rule(db, rule.id)

@@ -1,11 +1,13 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -17,6 +19,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 from app.models.user import VerificationLevel
+
+EGYPT_TZ = ZoneInfo("Africa/Cairo")
+
+
+def _today_in_egypt() -> date:
+    return datetime.now(timezone.utc).astimezone(EGYPT_TZ).date()
 
 
 class LimitScope(str, enum.Enum):
@@ -56,11 +64,21 @@ class LimitRule(Base):
         Integer, nullable=False, default=0
     )
 
+    effective_from: Mapped[date] = mapped_column(
+        Date, nullable=False, default=_today_in_egypt
+    )
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user_account.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

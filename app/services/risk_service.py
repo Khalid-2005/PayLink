@@ -1,8 +1,11 @@
-from datetime import datetime, timedelta, timezone
+import uuid
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import (
@@ -19,6 +22,11 @@ from app.models.biller_service import BillerService
 from app.models.limit_rule import LimitRule, LimitScope
 from app.models.payment import Payment, PaymentStatus
 from app.models.user import UserAccount, VerificationLevel
+from app.schemas.configuration import (
+    validate_limit_rule_invariants,
+    validate_reason,
+)
+from app.services.audit_service import commit_with_audit, snapshot_entity
 
 ZERO = Decimal("0.00")
 MIN_PAYMENT = DEFAULT_MIN_PAYMENT
@@ -35,6 +43,18 @@ class PaymentRejectedError(Exception):
         self.reason = reason
 
 
+class LimitRuleNotFoundError(Exception):
+    pass
+
+
+class LimitRuleValidationError(ValueError):
+    pass
+
+
+class LimitRuleConflictError(Exception):
+    pass
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -43,6 +63,10 @@ def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def _today_in_egypt(now: datetime | None = None) -> date:
+    return _as_utc(now or _utcnow()).astimezone(EGYPT_TZ).date()
 
 
 def _egypt_day_bounds_utc(
@@ -63,12 +87,20 @@ def _resolve_limits(
     *,
     customer: UserAccount,
     service: BillerService,
+    at_date: date | None = None,
 ) -> tuple[Decimal, Decimal, Decimal]:
     """Resolve active single and daily limits from DB rules or defaults."""
+    effective_date = at_date or _today_in_egypt()
+
     candidates = db.scalars(
         select(LimitRule)
         .where(
             LimitRule.is_active.is_(True),
+            LimitRule.effective_from <= effective_date,
+            or_(
+                LimitRule.effective_to.is_(None),
+                LimitRule.effective_to >= effective_date,
+            ),
             or_(
                 and_(
                     LimitRule.scope == LimitScope.PER_SERVICE,
@@ -84,7 +116,11 @@ def _resolve_limits(
                 LimitRule.verification_level.is_(None),
             ),
         )
-        .order_by(LimitRule.updated_at.desc(), LimitRule.id.desc())
+        .order_by(
+            LimitRule.effective_from.desc(),
+            LimitRule.updated_at.desc(),
+            LimitRule.id.desc(),
+        )
     ).all()
 
     priority_order = (
@@ -220,10 +256,16 @@ def check_payment(
         ip_address=ip_address,
     )
 
+    effective_date = (
+        current_now.astimezone(EGYPT_TZ).date()
+        if now is not None
+        else None
+    )
     min_single, max_single, daily_limit = _resolve_limits(
         db,
         customer=customer,
         service=service,
+        at_date=effective_date,
     )
 
     if amount < min_single:
@@ -329,3 +371,257 @@ def seed_default_limit_rules(db: Session) -> dict[str, int]:
         "rules_created": rules_created,
         "skipped": skipped,
     }
+
+
+def _limit_rule_conflict(_: IntegrityError) -> LimitRuleConflictError:
+    return LimitRuleConflictError(
+        "The requested limit rule change conflicts with existing data."
+    )
+
+
+def _require_limit_service(
+    db: Session,
+    service_id: uuid.UUID | None,
+) -> None:
+    if service_id is not None and db.get(BillerService, service_id) is None:
+        raise LimitRuleNotFoundError("Service not found.")
+
+
+def list_limit_rules(
+    db: Session,
+    *,
+    scope: LimitScope | None = None,
+    service_id: uuid.UUID | None = None,
+    verification_level: VerificationLevel | None = None,
+    include_inactive: bool = False,
+) -> list[LimitRule]:
+    statement = select(LimitRule).order_by(
+        LimitRule.effective_from.desc(),
+        LimitRule.updated_at.desc(),
+        LimitRule.id.desc(),
+    )
+    if scope is not None:
+        statement = statement.where(LimitRule.scope == scope)
+    if service_id is not None:
+        statement = statement.where(LimitRule.service_id == service_id)
+    if verification_level is not None:
+        statement = statement.where(
+            LimitRule.verification_level == verification_level
+        )
+    if not include_inactive:
+        statement = statement.where(LimitRule.is_active.is_(True))
+
+    return list(db.scalars(statement).all())
+
+
+def get_limit_rule(db: Session, rule_id: uuid.UUID) -> LimitRule:
+    rule = db.get(LimitRule, rule_id)
+    if rule is None:
+        raise LimitRuleNotFoundError("Limit rule not found.")
+    return rule
+
+
+def create_limit_rule(
+    db: Session,
+    data: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> LimitRule:
+    clean_reason = validate_reason(reason)
+
+    scope = data["scope"]
+    service_id = data.get("service_id")
+    min_single_payment = data.get("min_single_payment", MIN_PAYMENT)
+    single_payment_limit = data["single_payment_limit"]
+    daily_amount_limit = data["daily_amount_limit"]
+    daily_txn_limit = data.get("daily_txn_limit", 0)
+    effective_from = data.get("effective_from") or _today_in_egypt()
+    effective_to = data.get("effective_to")
+
+    try:
+        validate_limit_rule_invariants(
+            scope=scope,
+            service_id=service_id,
+            min_single_payment=min_single_payment,
+            single_payment_limit=single_payment_limit,
+            daily_amount_limit=daily_amount_limit,
+            daily_txn_limit=daily_txn_limit,
+            effective_from=effective_from,
+            effective_to=effective_to,
+        )
+    except ValueError as exc:
+        raise LimitRuleValidationError(str(exc)) from exc
+
+    _require_limit_service(db, service_id)
+
+    now = _utcnow()
+    rule = LimitRule(
+        service_id=service_id,
+        scope=scope,
+        verification_level=data.get("verification_level"),
+        min_single_payment=min_single_payment,
+        single_payment_limit=single_payment_limit,
+        daily_amount_limit=daily_amount_limit,
+        daily_txn_limit=daily_txn_limit,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        is_active=data.get("is_active", True),
+        updated_by=actor_user_id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(rule)
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="LIMIT_RULE_CREATE",
+        entity_type="LimitRule",
+        entity=rule,
+        before_state={},
+        reason=clean_reason,
+        ip_address=ip_address,
+        on_conflict=_limit_rule_conflict,
+    )
+
+    db.refresh(rule)
+    return rule
+
+
+def update_limit_rule(
+    db: Session,
+    rule_id: uuid.UUID,
+    data: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> LimitRule:
+    clean_reason = validate_reason(reason)
+    rule = get_limit_rule(db, rule_id)
+    before_state = snapshot_entity(rule)
+
+    payload = {k: v for k, v in data.items() if k != "reason"}
+    non_nullable = (
+        "scope",
+        "min_single_payment",
+        "single_payment_limit",
+        "daily_amount_limit",
+        "daily_txn_limit",
+        "effective_from",
+        "is_active",
+    )
+    for key in non_nullable:
+        if key in payload and payload[key] is None:
+            raise LimitRuleValidationError(f"{key} cannot be null.")
+
+    merged_scope = payload.get("scope", rule.scope)
+    merged_service_id = (
+        payload["service_id"] if "service_id" in payload else rule.service_id
+    )
+    merged_verification_level = (
+        payload["verification_level"]
+        if "verification_level" in payload
+        else rule.verification_level
+    )
+    merged_min_single = payload.get(
+        "min_single_payment", rule.min_single_payment
+    )
+    merged_single_limit = payload.get(
+        "single_payment_limit", rule.single_payment_limit
+    )
+    merged_daily_amount = payload.get(
+        "daily_amount_limit", rule.daily_amount_limit
+    )
+    merged_daily_txn = payload.get("daily_txn_limit", rule.daily_txn_limit)
+    merged_effective_from = payload.get("effective_from", rule.effective_from)
+    merged_effective_to = (
+        payload["effective_to"]
+        if "effective_to" in payload
+        else rule.effective_to
+    )
+    merged_is_active = payload.get("is_active", rule.is_active)
+
+    try:
+        validate_limit_rule_invariants(
+            scope=merged_scope,
+            service_id=merged_service_id,
+            min_single_payment=merged_min_single,
+            single_payment_limit=merged_single_limit,
+            daily_amount_limit=merged_daily_amount,
+            daily_txn_limit=merged_daily_txn,
+            effective_from=merged_effective_from,
+            effective_to=merged_effective_to,
+        )
+    except ValueError as exc:
+        raise LimitRuleValidationError(str(exc)) from exc
+
+    _require_limit_service(db, merged_service_id)
+
+    rule.scope = merged_scope
+    rule.service_id = merged_service_id
+    rule.verification_level = merged_verification_level
+    rule.min_single_payment = merged_min_single
+    rule.single_payment_limit = merged_single_limit
+    rule.daily_amount_limit = merged_daily_amount
+    rule.daily_txn_limit = merged_daily_txn
+    rule.effective_from = merged_effective_from
+    rule.effective_to = merged_effective_to
+    rule.is_active = merged_is_active
+    rule.updated_by = actor_user_id
+    rule.updated_at = _utcnow()
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="LIMIT_RULE_UPDATE",
+        entity_type="LimitRule",
+        entity=rule,
+        before_state=before_state,
+        reason=clean_reason,
+        ip_address=ip_address,
+        on_conflict=_limit_rule_conflict,
+    )
+
+    db.refresh(rule)
+    return rule
+
+
+def deactivate_limit_rule(
+    db: Session,
+    rule_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    reason: str,
+    ip_address: str | None = None,
+) -> LimitRule:
+    clean_reason = validate_reason(reason)
+    rule = get_limit_rule(db, rule_id)
+    before_state = snapshot_entity(rule)
+
+    rule.is_active = False
+    rule.updated_by = actor_user_id
+    rule.updated_at = _utcnow()
+
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action="LIMIT_RULE_DEACTIVATE",
+        entity_type="LimitRule",
+        entity=rule,
+        before_state=before_state,
+        reason=clean_reason,
+        ip_address=ip_address,
+        on_conflict=_limit_rule_conflict,
+    )
+
+    db.refresh(rule)
+    return rule
