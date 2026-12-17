@@ -1,10 +1,11 @@
 
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from app.integrations.billers.base import (
 )
 from app.integrations.billers.config import get_inquiry_ttl_minutes
 from app.integrations.billers.registry import BillerGateway
+from app.models.audit_log import AuditLog
 from app.models.bill_inquiry import BillInquiry, BillInquiryStatus
 from app.models.biller import Biller
 from app.models.biller_service import BillerService
@@ -37,6 +39,7 @@ from app.services.payment_state import (
 )
 
 ZERO = Decimal("0.00")
+EGYPT_TZ = ZoneInfo("Africa/Cairo")
 
 
 class PaymentServiceError(Exception):
@@ -48,6 +51,22 @@ class ServiceUnavailableError(PaymentServiceError):
 
 
 class InvalidInputError(PaymentServiceError):
+    pass
+
+
+class TargetCustomerRequiredError(InvalidInputError):
+    pass
+
+
+class PaymentAuthorizationError(PaymentServiceError):
+    pass
+
+
+class TargetCustomerNotFoundError(PaymentServiceError):
+    pass
+
+
+class TargetCustomerUnavailableError(PaymentServiceError):
     pass
 
 
@@ -86,6 +105,53 @@ def _generate_reference(prefix: str) -> str:
         f"{prefix}-{datetime.now(timezone.utc):%Y%m%d}-"
         f"{uuid.uuid4().hex[:12].upper()}"
     )
+
+
+def _resolve_target_customer(
+    db: Session,
+    *,
+    actor: UserAccount,
+    target_customer_id: uuid.UUID | None,
+) -> UserAccount:
+    if actor.role == UserRole.CUSTOMER:
+        if target_customer_id is not None and target_customer_id != actor.id:
+            raise PaymentAuthorizationError(
+                "Customers can only act on their own account."
+            )
+
+        return actor
+
+    if actor.role != UserRole.AGENT:
+        raise PaymentAuthorizationError(
+            "You do not have permission to perform this action."
+        )
+
+    if not actor.is_active or actor.is_blocked:
+        raise PaymentAuthorizationError(
+            "Agent account is not active or is blocked."
+        )
+
+    if target_customer_id is None:
+        raise TargetCustomerRequiredError(
+            "Agents must provide a target customer_id."
+        )
+
+    target = db.get(UserAccount, target_customer_id)
+
+    if target is None:
+        raise TargetCustomerNotFoundError("Target customer not found.")
+
+    if target.role != UserRole.CUSTOMER:
+        raise TargetCustomerUnavailableError(
+            "Payments can only be made on behalf of a customer."
+        )
+
+    if not target.is_active or target.is_blocked:
+        raise TargetCustomerUnavailableError(
+            "The target customer account is unavailable."
+        )
+
+    return target
 
 
 def _get_active_service(
@@ -183,7 +249,13 @@ def create_bill_inquiry(
     service_id: uuid.UUID,
     input_values: dict[str, str],
     gateway: BillerGateway,
+    target_customer_id: uuid.UUID | None = None,
 ) -> dict:
+    target_customer = _resolve_target_customer(
+        db,
+        actor=customer,
+        target_customer_id=target_customer_id,
+    )
     service, biller = _get_active_service(db, service_id)
     normalized_values = _validate_input_values(
         db,
@@ -221,7 +293,7 @@ def create_bill_inquiry(
 
     inquiry = BillInquiry(
         reference=_generate_reference("INQ"),
-        customer_id=customer.id,
+        customer_id=target_customer.id,
         biller_id=biller.id,
         service_id=service.id,
         input_values=normalized_values,
@@ -260,12 +332,14 @@ def _create_payment_record(
     service: BillerService,
     inquiry: BillInquiry,
     idempotency_key: str,
+    agent_id: uuid.UUID | None = None,
 ) -> Payment:
     payment = Payment(
         reference=_generate_reference("PL"),
         idempotency_key=idempotency_key,
         wallet_id=wallet.id,
         customer_id=customer.id,
+        agent_id=agent_id,
         service_id=service.id,
         inquiry_id=inquiry.id,
         promotion_id=inquiry.promotion_id,
@@ -315,6 +389,7 @@ def _payment_response(
     payment: Payment,
     *,
     duplicate: bool = False,
+    customer: UserAccount | None = None,
 ) -> dict:
     return {
         "id": payment.id,
@@ -322,7 +397,12 @@ def _payment_response(
         "status": payment.status.value,
         "amount": payment.amount,
         "fee_amount": payment.fee_amount,
+        "commission_amount": payment.commission_amount,
         "total_amount": payment.total_amount,
+        "customer_id": payment.customer_id,
+        "customer_name": customer.full_name if customer else None,
+        "customer_phone": customer.phone_number if customer else None,
+        "agent_id": payment.agent_id,
         "biller_reference": payment.biller_reference,
         "failure_code": payment.failure_code,
         "failure_reason": payment.failure_reason,
@@ -340,7 +420,9 @@ def _reject_payment(
     inquiry: BillInquiry,
     code: str,
     reason: str,
+    actor: UserAccount | None = None,
 ) -> Payment:
+    acting_user = actor or customer
     payment.failure_code = code
     payment.failure_reason = reason
 
@@ -349,8 +431,8 @@ def _reject_payment(
         payment,
         PaymentStatus.REJECTED,
         reason=reason,
-        actor_user_id=customer.id,
-        actor_role=customer.role.value,
+        actor_user_id=acting_user.id,
+        actor_role=acting_user.role.value,
         details={"failure_code": code},
     )
 
@@ -372,7 +454,9 @@ def _continue_payment(
     service: BillerService,
     inquiry: BillInquiry,
     gateway: BillerGateway,
+    actor: UserAccount | None = None,
 ) -> Payment:
+    acting_user = actor or customer
     hold = db.scalar(
         select(WalletHold).where(
             WalletHold.payment_id == payment.id
@@ -385,8 +469,8 @@ def _continue_payment(
                 db=db,
                 wallet_id=wallet.id,
                 payment_id=payment.id,
-                actor_user_id=customer.id,
-                actor_role=customer.role.value,
+                actor_user_id=acting_user.id,
+                actor_role=acting_user.role.value,
             )
         except wallet_service.WalletUnavailableError as exc:
             payment = db.get(Payment, payment.id)
@@ -397,6 +481,7 @@ def _continue_payment(
                 inquiry=inquiry,
                 code="WALLET_UNAVAILABLE",
                 reason=str(exc),
+                actor=acting_user,
             )
         except wallet_service.HoldConflictError as exc:
             payment = db.get(Payment, payment.id)
@@ -408,6 +493,7 @@ def _continue_payment(
                     inquiry=inquiry,
                     code="HOLD_CONFLICT",
                     reason=str(exc),
+                    actor=acting_user,
                 )
             return payment
 
@@ -442,8 +528,8 @@ def _continue_payment(
                 db=db,
                 wallet_id=wallet.id,
                 hold_id=hold_id,
-                actor_user_id=customer.id,
-                actor_role=customer.role.value,
+                actor_user_id=acting_user.id,
+                actor_role=acting_user.role.value,
                 biller_reference=payment.biller_reference,
             )
 
@@ -455,8 +541,8 @@ def _continue_payment(
                 db=db,
                 wallet_id=wallet.id,
                 hold_id=hold_id,
-                actor_user_id=customer.id,
-                actor_role=customer.role.value,
+                actor_user_id=acting_user.id,
+                actor_role=acting_user.role.value,
             )
 
         return db.get(Payment, payment.id)
@@ -474,6 +560,8 @@ def _continue_payment(
             db,
             payment.id,
             "The wallet hold for this payment could not be found.",
+            actor_user_id=acting_user.id,
+            actor_role=acting_user.role.value,
         )
         return db.get(Payment, payment.id)
 
@@ -495,14 +583,20 @@ def _continue_payment(
             db=db,
             wallet_id=wallet.id,
             hold_id=hold_id,
-            actor_user_id=customer.id,
-            actor_role=customer.role.value,
+            actor_user_id=acting_user.id,
+            actor_role=acting_user.role.value,
             failure_code=getattr(exc, "code", "BILLER_REJECTED"),
             failure_reason=str(exc),
         )
         return db.get(Payment, payment.id)
     except (BillerTimeout, BillerUnavailable, BillerProtocolError) as exc:
-        mark_payment_unknown(db, payment.id, str(exc))
+        mark_payment_unknown(
+            db,
+            payment.id,
+            str(exc),
+            actor_user_id=acting_user.id,
+            actor_role=acting_user.role.value,
+        )
         return db.get(Payment, payment.id)
 
     if result.outcome == "COMPLETED":
@@ -510,8 +604,8 @@ def _continue_payment(
             db=db,
             wallet_id=wallet.id,
             hold_id=hold_id,
-            actor_user_id=customer.id,
-            actor_role=customer.role.value,
+            actor_user_id=acting_user.id,
+            actor_role=acting_user.role.value,
             biller_reference=result.biller_reference,
         )
         return db.get(Payment, payment.id)
@@ -523,6 +617,8 @@ def _continue_payment(
             result.failure_message
             or "The biller reported an unknown payment outcome.",
             failure_code=result.failure_code or "BILLER_UNKNOWN",
+            actor_user_id=acting_user.id,
+            actor_role=acting_user.role.value,
         )
         return db.get(Payment, payment.id)
 
@@ -530,8 +626,8 @@ def _continue_payment(
         db=db,
         wallet_id=wallet.id,
         hold_id=hold_id,
-        actor_user_id=customer.id,
-        actor_role=customer.role.value,
+        actor_user_id=acting_user.id,
+        actor_role=acting_user.role.value,
         failure_code=result.failure_code,
         failure_reason=result.failure_message,
     )
@@ -544,10 +640,31 @@ def resume_payment(
     gateway: BillerGateway,
     customer: UserAccount,
     inquiry_reference: str,
+    target_customer_id: uuid.UUID | None = None,
 ) -> dict:
-    if payment.customer_id != customer.id:
+    actor = customer
+    target_customer = _resolve_target_customer(
+        db,
+        actor=actor,
+        target_customer_id=target_customer_id,
+    )
+
+    if actor.role == UserRole.AGENT:
+        if (
+            payment.customer_id != target_customer.id
+            or payment.agent_id != actor.id
+        ):
+            raise IdempotencyConflictError(
+                "This idempotency key belongs to a different agent, "
+                "customer, or request."
+            )
+    elif (
+        payment.customer_id != target_customer.id
+        or payment.agent_id is not None
+    ):
         raise IdempotencyConflictError(
-            "This idempotency key belongs to a different customer."
+            "This idempotency key belongs to a different customer or "
+            "agent-assisted payment."
         )
 
     inquiry = (
@@ -567,7 +684,11 @@ def resume_payment(
         PaymentStatus.REFUNDED,
         PaymentStatus.UNKNOWN,
     }:
-        return _payment_response(payment, duplicate=True)
+        return _payment_response(
+            payment,
+            duplicate=True,
+            customer=target_customer,
+        )
 
     service, _ = _get_active_service(db, payment.service_id)
 
@@ -581,14 +702,19 @@ def resume_payment(
     payment = _continue_payment(
         db,
         payment=payment,
-        customer=customer,
+        customer=target_customer,
         wallet=wallet,
         service=service,
         inquiry=inquiry,
         gateway=gateway,
+        actor=actor,
     )
 
-    return _payment_response(payment, duplicate=True)
+    return _payment_response(
+        payment,
+        duplicate=True,
+        customer=target_customer,
+    )
 
 
 def create_payment(
@@ -598,11 +724,21 @@ def create_payment(
     inquiry_reference: str,
     idempotency_key: str,
     gateway: BillerGateway,
+    target_customer_id: uuid.UUID | None = None,
+    ip_address: str | None = None,
 ) -> dict:
     key = idempotency_key.strip()
 
     if not key:
         raise ValueError("Idempotency key cannot be empty.")
+
+    actor = customer
+    target_customer = _resolve_target_customer(
+        db,
+        actor=actor,
+        target_customer_id=target_customer_id,
+    )
+    agent_id = actor.id if actor.role == UserRole.AGENT else None
 
     existing = db.scalar(
         select(Payment).where(Payment.idempotency_key == key)
@@ -613,8 +749,9 @@ def create_payment(
             db,
             existing,
             gateway,
-            customer=customer,
+            customer=actor,
             inquiry_reference=inquiry_reference,
+            target_customer_id=target_customer.id,
         )
 
     inquiry = db.scalar(
@@ -623,7 +760,7 @@ def create_payment(
         .with_for_update()
     )
 
-    if inquiry is None or inquiry.customer_id != customer.id:
+    if inquiry is None or inquiry.customer_id != target_customer.id:
         raise InquiryNotFoundError("Bill inquiry not found.")
 
     # A concurrent request with the same idempotency key may have committed
@@ -638,8 +775,9 @@ def create_payment(
             db,
             existing,
             gateway,
-            customer=customer,
+            customer=actor,
             inquiry_reference=inquiry_reference,
+            target_customer_id=target_customer.id,
         )
 
     if inquiry.status == BillInquiryStatus.CONSUMED:
@@ -661,7 +799,7 @@ def create_payment(
     service, _ = _get_active_service(db, inquiry.service_id)
 
     wallet = db.scalar(
-        select(Wallet).where(Wallet.user_id == customer.id)
+        select(Wallet).where(Wallet.user_id == target_customer.id)
     )
 
     if wallet is None:
@@ -669,40 +807,54 @@ def create_payment(
             "A wallet is required before paying a bill."
         )
 
+    target_customer = db.scalar(
+        select(UserAccount)
+        .where(UserAccount.id == target_customer.id)
+        .with_for_update()
+    )
+
+    if target_customer is None:
+        raise TargetCustomerNotFoundError("Target customer not found.")
+
     try:
         risk_service.check_payment(
             db,
-            customer=customer,
+            customer=target_customer,
             service=service,
             amount=inquiry.bill_amount,
+            actor=actor,
+            ip_address=ip_address,
         )
     except risk_service.PaymentRejectedError as exc:
         payment = _create_payment_record(
             db,
-            customer=customer,
+            customer=target_customer,
             wallet=wallet,
             service=service,
             inquiry=inquiry,
             idempotency_key=key,
+            agent_id=agent_id,
         )
         db.flush()
         payment = _reject_payment(
             db,
             payment=payment,
-            customer=customer,
+            customer=target_customer,
             inquiry=inquiry,
             code=exc.code,
             reason=exc.reason,
+            actor=actor,
         )
-        return _payment_response(payment)
+        return _payment_response(payment, customer=target_customer)
 
     payment = _create_payment_record(
         db,
-        customer=customer,
+        customer=target_customer,
         wallet=wallet,
         service=service,
         inquiry=inquiry,
         idempotency_key=key,
+        agent_id=agent_id,
     )
 
     try:
@@ -719,8 +871,9 @@ def create_payment(
                 db,
                 existing,
                 gateway,
-                customer=customer,
+                customer=actor,
                 inquiry_reference=inquiry_reference,
+                target_customer_id=target_customer.id,
             )
 
         raise InquiryConsumedError(
@@ -742,14 +895,189 @@ def create_payment(
     payment = _continue_payment(
         db,
         payment=payment,
-        customer=customer,
+        customer=target_customer,
         wallet=wallet,
         service=service,
         inquiry=inquiry,
         gateway=gateway,
+        actor=actor,
     )
 
-    return _payment_response(payment)
+    return _payment_response(payment, customer=target_customer)
+
+
+def record_unauthorized_payment_access(
+    db: Session,
+    *,
+    actor: UserAccount,
+    action: str,
+    reason: str,
+    entity_id: uuid.UUID | None = None,
+    ip_address: str | None = None,
+    details: dict | None = None,
+) -> AuditLog:
+    """Persist an audit log record for an unauthorized payment access attempt."""
+    target_entity_id = entity_id or uuid.UUID(int=0)
+    after_state: dict = {
+        "denied": True,
+        "action": action,
+        "entity_id": str(entity_id) if entity_id is not None else None,
+    }
+    if details:
+        after_state["details"] = details
+
+    audit = AuditLog(
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        action=action,
+        entity_type="PAYMENT",
+        entity_id=target_entity_id,
+        amount=None,
+        reason=reason,
+        ip_address=ip_address,
+        before_state={"authorized": False},
+        after_state=after_state,
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(audit)
+    return audit
+
+
+def _normalize_date_from(value: date | datetime) -> datetime:
+    if isinstance(value, datetime):
+        return _as_utc(value)
+    return datetime.combine(value, time.min, tzinfo=EGYPT_TZ).astimezone(
+        timezone.utc
+    )
+
+
+def _normalize_date_to(value: date | datetime) -> tuple[datetime, bool]:
+    if isinstance(value, datetime):
+        return _as_utc(value), True
+    next_day = datetime.combine(value, time.min, tzinfo=EGYPT_TZ) + timedelta(
+        days=1
+    )
+    return next_day.astimezone(timezone.utc), False
+
+
+def search_payments(
+    db: Session,
+    *,
+    current_user: UserAccount,
+    reference: str | None = None,
+    biller_reference: str | None = None,
+    customer_id: uuid.UUID | None = None,
+    status: PaymentStatus | None = None,
+    date_from: date | datetime | None = None,
+    date_to: date | datetime | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    """Search payment history for authorized Support and Admin users."""
+    if current_user.role not in {UserRole.SUPPORT, UserRole.ADMIN}:
+        raise PermissionError(
+            "You do not have permission to search payment history."
+        )
+
+    if page < 1:
+        raise ValueError("Page must be at least 1.")
+
+    if page_size < 1 or page_size > 100:
+        raise ValueError("Page size must be between 1 and 100.")
+
+    filters = []
+
+    if reference is not None and reference.strip():
+        filters.append(Payment.reference == reference.strip())
+
+    if biller_reference is not None and biller_reference.strip():
+        filters.append(Payment.biller_reference == biller_reference.strip())
+
+    if customer_id is not None:
+        filters.append(Payment.customer_id == customer_id)
+
+    if status is not None:
+        filters.append(Payment.status == status)
+
+    if date_from is not None:
+        filters.append(Payment.created_at >= _normalize_date_from(date_from))
+
+    if date_to is not None:
+        end_dt, inclusive = _normalize_date_to(date_to)
+        if inclusive:
+            filters.append(Payment.created_at <= end_dt)
+        else:
+            filters.append(Payment.created_at < end_dt)
+
+    total = (
+        db.scalar(
+            select(func.count(Payment.id)).where(*filters)
+        )
+        or 0
+    )
+
+    if total == 0:
+        return {
+            "items": [],
+            "total": 0,
+            "page": page,
+            "page_size": page_size,
+            "message": "No payments found matching the search criteria.",
+        }
+
+    rows = db.execute(
+        select(
+            Payment,
+            UserAccount.full_name.label("customer_name"),
+            UserAccount.phone_number.label("customer_phone"),
+            BillerService.code.label("service_code"),
+            BillerService.name.label("service_name"),
+            Biller.code.label("biller_code"),
+            Biller.name.label("biller_name"),
+        )
+        .join(UserAccount, UserAccount.id == Payment.customer_id)
+        .join(BillerService, BillerService.id == Payment.service_id)
+        .join(Biller, Biller.id == BillerService.biller_id)
+        .where(*filters)
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items = [
+        {
+            "id": row.Payment.id,
+            "reference": row.Payment.reference,
+            "status": row.Payment.status.value,
+            "amount": row.Payment.amount,
+            "fee_amount": row.Payment.fee_amount,
+            "commission_amount": row.Payment.commission_amount,
+            "total_amount": row.Payment.total_amount,
+            "customer_id": row.Payment.customer_id,
+            "customer_name": row.customer_name,
+            "customer_phone": row.customer_phone,
+            "agent_id": row.Payment.agent_id,
+            "biller_code": row.biller_code,
+            "biller_name": row.biller_name,
+            "service_code": row.service_code,
+            "service_name": row.service_name,
+            "biller_reference": row.Payment.biller_reference,
+            "failure_code": row.Payment.failure_code,
+            "failure_reason": row.Payment.failure_reason,
+            "created_at": row.Payment.created_at,
+            "completed_at": row.Payment.completed_at,
+        }
+        for row in rows
+    ]
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "message": None,
+    }
 
 
 def get_payment_detail(
@@ -763,14 +1091,21 @@ def get_payment_detail(
     if payment is None:
         raise LookupError("Payment not found.")
 
+    is_assigned_agent = (
+        current_user.role == UserRole.AGENT
+        and payment.agent_id == current_user.id
+    )
+
     if (
         current_user.id != payment.customer_id
+        and not is_assigned_agent
         and current_user.role not in {UserRole.ADMIN, UserRole.SUPPORT}
     ):
         raise PermissionError(
             "You do not have permission to view this payment."
         )
 
+    customer_row = db.get(UserAccount, payment.customer_id)
     service = db.get(BillerService, payment.service_id)
     biller = db.get(Biller, service.biller_id) if service else None
 
@@ -798,7 +1133,7 @@ def get_payment_detail(
     ).all()
 
     return {
-        **_payment_response(payment),
+        **_payment_response(payment, customer=customer_row),
         "biller_code": biller.code if biller else None,
         "biller_name": biller.name if biller else None,
         "service_code": service.code if service else None,
@@ -820,7 +1155,9 @@ def get_payment_detail(
                 ),
                 "to_status": entry.to_status.value,
                 "reason": entry.reason,
+                "actor_user_id": entry.actor_user_id,
                 "actor_role": entry.actor_role,
+                "details": entry.details,
                 "created_at": entry.created_at,
             }
             for entry in history

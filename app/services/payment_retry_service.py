@@ -17,7 +17,7 @@ from app.models.biller import Biller
 from app.models.biller_service import BillerService
 from app.models.payment import Payment, PaymentStatus
 from app.models.wallet_hold import HoldStatus, WalletHold
-from app.services import wallet_service
+from app.services import commission_service, wallet_service
 from app.services.payment_state import (
     RETRY_SCHEDULE_MINUTES,
     mark_payment_unknown,
@@ -125,6 +125,7 @@ def process_due_requeries(
                     reason="A re-query confirmed the payment completed.",
                     actor_role="SYSTEM",
                 )
+                commission_service.credit_agent_commission(db, payment)
             db.commit()
         elif result.outcome == "FAILED":
             if hold is not None:
@@ -242,6 +243,8 @@ def recover_stale_sent_to_biller(
                 f"{timeout:g} seconds."
             ),
             now=_normalize_utc(now),
+            actor_user_id=None,
+            actor_role="SYSTEM",
         )
         recovered += 1
 

@@ -132,13 +132,16 @@ def claim_payment_for_biller(
     if payment.status != PaymentStatus.FUNDS_HELD:
         return payment, False
 
+    actor_user_id = payment.agent_id or payment.customer_id
+    actor_role = "AGENT" if payment.agent_id is not None else "CUSTOMER"
+
     transition_payment(
         db,
         payment,
         PaymentStatus.SENT_TO_BILLER,
         reason="Payment request sent to the biller.",
-        actor_user_id=payment.customer_id,
-        actor_role="CUSTOMER",
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
     )
 
     db.commit()
@@ -153,6 +156,8 @@ def mark_payment_unknown(
     reason: str,
     failure_code: str = "BILLER_TIMEOUT",
     now: datetime | None = None,
+    actor_user_id: uuid.UUID | None = None,
+    actor_role: str | None = None,
 ) -> Payment:
     payment = db.scalar(
         select(Payment)
@@ -180,13 +185,26 @@ def mark_payment_unknown(
         minutes=RETRY_SCHEDULE_MINUTES[0]
     )
 
+    if actor_role is None:
+        resolved_actor_role = (
+            "AGENT" if payment.agent_id is not None else "CUSTOMER"
+        )
+        resolved_actor_user_id = (
+            actor_user_id
+            if actor_user_id is not None
+            else (payment.agent_id or payment.customer_id)
+        )
+    else:
+        resolved_actor_role = actor_role
+        resolved_actor_user_id = actor_user_id
+
     transition_payment(
         db,
         payment,
         PaymentStatus.UNKNOWN,
         reason=reason,
-        actor_user_id=payment.customer_id,
-        actor_role="CUSTOMER",
+        actor_user_id=resolved_actor_user_id,
+        actor_role=resolved_actor_role,
     )
 
     db.commit()

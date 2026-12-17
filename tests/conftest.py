@@ -1,5 +1,6 @@
 
 import uuid
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -23,6 +24,8 @@ from app.integrations.billers.registry import get_biller_gateway
 from app.main import app
 from app.models.biller import Biller, BillerCategory
 from app.models.biller_service import BillerService
+from app.models.commission_rule import CommissionRule
+from app.models.fee_rule import FeeRule, FeeType
 from app.models.ledger import (
     AccountType,
     LedgerDirection,
@@ -153,7 +156,16 @@ def payment_env(monkeypatch):
             is_active=True,
             is_blocked=False,
         )
-        db.add_all([customer, other_customer, staff])
+        agent = UserAccount(
+            full_name="Payment Test Agent",
+            phone_number=f"015{unique[:8]}",
+            email=f"agent-{unique}@example.com",
+            national_id=f"7{unique[:13]}",
+            role=UserRole.AGENT,
+            is_active=True,
+            is_blocked=False,
+        )
+        db.add_all([customer, other_customer, staff, agent])
         db.commit()
 
         wallet = Wallet(
@@ -193,11 +205,30 @@ def payment_env(monkeypatch):
             display_order=1,
         )
         db.add(field)
+        db.add(
+            FeeRule(
+                service_id=service.id,
+                fee_type=FeeType.FIXED,
+                fixed_amount=Decimal("0.00"),
+                effective_from=date(2000, 1, 1),
+                effective_to=None,
+                is_active=True,
+            )
+        )
+        db.add(
+            CommissionRule(
+                rate=Decimal("0.4000"),
+                effective_from=date(2000, 1, 1),
+                effective_to=None,
+                is_active=True,
+            )
+        )
         db.commit()
 
         customer_id = customer.id
         other_id = other_customer.id
         staff_id = staff.id
+        agent_id = agent.id
         wallet_id = wallet.id
         biller_id = biller.id
         service_id = service.id
@@ -206,6 +237,7 @@ def payment_env(monkeypatch):
         customer_token = create_access_token(customer.id)
         other_token = create_access_token(other_customer.id)
         staff_token = create_access_token(staff.id)
+        agent_token = create_access_token(agent.id)
 
     def override_get_db():
         session = TestingSessionLocal()
@@ -234,6 +266,7 @@ def payment_env(monkeypatch):
             customer_id=customer_id,
             other_customer_id=other_id,
             staff_id=staff_id,
+            agent_id=agent_id,
             wallet_id=wallet_id,
             biller_id=biller_id,
             service_id=service_id,
@@ -246,6 +279,9 @@ def payment_env(monkeypatch):
             },
             staff_headers={
                 "Authorization": f"Bearer {staff_token}"
+            },
+            agent_headers={
+                "Authorization": f"Bearer {agent_token}"
             },
             fund=fund,
         )

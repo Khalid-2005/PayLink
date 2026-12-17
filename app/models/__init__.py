@@ -3,6 +3,7 @@ from app.models.audit_log import AuditLog
 from app.models.bill_inquiry import BillInquiry
 from app.models.biller import Biller
 from app.models.biller_service import BillerService
+from app.models.commission_rule import CommissionRule
 from app.models.fee_rule import FeeRule
 from app.models.fee_tier import FeeTier
 from app.models.ledger import LedgerEntry
@@ -29,6 +30,7 @@ __all__ = [
     "Biller",
     "BillerService",
     "BillInquiry",
+    "CommissionRule",
     "FeeRule",
     "FeeTier",
     "LedgerEntry",
