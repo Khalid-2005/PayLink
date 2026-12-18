@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -51,6 +52,32 @@ class CardTopUpRequest(BaseModel):
 
 
 class CardTopUpRead(BaseModel):
+    wallet_id: UUID
+    ledger_entry_id: UUID
+    reference_id: UUID
+    amount: Decimal
+    status: str
+    duplicate: bool
+    idempotency_key: str
+    currency: str
+    ledger_balance: Decimal
+    available_balance: Decimal
+    held_balance: Decimal
+
+
+class AgentCashTopUpRequest(BaseModel):
+    amount: Decimal = Field(
+        gt=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+    )
+    idempotency_key: str = Field(
+        min_length=1,
+        max_length=244,
+    )
+
+
+class AgentCashTopUpRead(BaseModel):
     wallet_id: UUID
     ledger_entry_id: UUID
     reference_id: UUID

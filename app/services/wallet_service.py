@@ -15,7 +15,7 @@ from app.models.ledger import (
     ReferenceType,
 )
 from app.models.payment import Payment, PaymentStatus
-from app.models.user import UserAccount
+from app.models.user import UserAccount, UserRole
 from app.models.wallet import Wallet, WalletStatus
 from app.models.wallet_hold import HoldStatus, WalletHold
 from app.services import commission_service
@@ -878,3 +878,161 @@ def release_wallet_hold(
     return _hold_operation_response(
         db, hold, entry, False, payment
     )
+
+
+def create_agent_cash_top_up(
+    db: Session,
+    wallet_id: uuid.UUID,
+    amount: Decimal,
+    idempotency_key: str,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+) -> dict:
+    """Credit a customer's wallet after an agent collects cash."""
+    if actor_role != UserRole.AGENT.value:
+        raise PermissionError(
+            "Only agents can perform cash top-ups."
+        )
+
+    _validate_amount(amount)
+
+    idempotency_key = idempotency_key.strip()
+
+    if not idempotency_key:
+        raise ValueError("Idempotency key cannot be empty.")
+
+    if len(idempotency_key) > 244:
+        raise ValueError(
+            "Idempotency key must not exceed 244 characters."
+        )
+
+    namespaced_key = f"agent-cash:{idempotency_key}"
+
+    wallet = db.scalar(
+        select(Wallet)
+        .where(Wallet.id == wallet_id)
+        .with_for_update()
+    )
+
+    if wallet is None:
+        raise LookupError("Wallet not found.")
+
+    customer = db.scalar(
+        select(UserAccount)
+        .where(UserAccount.id == wallet.user_id)
+        .with_for_update()
+    )
+
+    if customer is None:
+        raise LookupError("Customer not found.")
+
+    if customer.role != UserRole.CUSTOMER:
+        raise WalletUnavailableError(
+            "Agent cash top-ups are only allowed for customer wallets."
+        )
+
+    if customer.is_blocked:
+        raise WalletUnavailableError(
+            "Blocked customers cannot perform this wallet operation."
+        )
+
+    existing = _existing_top_up(
+        db,
+        namespaced_key,
+        wallet_id,
+        amount,
+    )
+
+    if existing is not None:
+        balance = get_wallet_balance(db, wallet_id)
+
+        return {
+            "wallet_id": wallet_id,
+            "ledger_entry_id": existing.id,
+            "reference_id": existing.reference_id,
+            "amount": existing.amount,
+            "duplicate": True,
+            "idempotency_key": idempotency_key,
+            **balance,
+            "status": "SUCCEEDED",
+        }
+
+    if wallet.status != WalletStatus.ACTIVE:
+        raise WalletUnavailableError("This wallet is not active.")
+
+    current_balance = _get_ledger_balance(db, wallet_id)
+    reference_id = uuid.uuid4()
+
+    entry = LedgerEntry(
+        entry_group_id=reference_id,
+        wallet_id=wallet_id,
+        hold_id=None,
+        account_type=AccountType.USER_WALLET,
+        entry_type=LedgerEntryType.TOPUP,
+        direction=LedgerDirection.CREDIT,
+        amount=amount,
+        running_balance=current_balance + amount,
+        reference_type=ReferenceType.TOPUP,
+        reference_id=reference_id,
+        idempotency_key=namespaced_key,
+    )
+
+    db.add(entry)
+
+    try:
+        db.flush()
+
+        _add_financial_audit(
+            db,
+            actor_user_id=actor_user_id,
+            actor_role=actor_role,
+            action="WALLET_TOPUP",
+            entry=entry,
+            reason="Agent collected cash for a customer wallet top-up.",
+            before_state={
+                "wallet_id": str(wallet_id),
+                "ledger_balance": str(current_balance),
+                "top_up_method": "AGENT_CASH",
+            },
+            after_state={
+                "wallet_id": str(wallet_id),
+                "ledger_balance": str(current_balance + amount),
+                "amount": str(amount),
+                "top_up_method": "AGENT_CASH",
+                "agent_user_id": str(actor_user_id),
+            },
+        )
+
+        db.commit()
+        db.refresh(entry)
+
+    except IntegrityError:
+        db.rollback()
+
+        existing = _existing_top_up(
+            db,
+            namespaced_key,
+            wallet_id,
+            amount,
+        )
+
+        if existing is None:
+            raise
+
+        entry = existing
+        duplicate = True
+    else:
+        duplicate = False
+
+    balance = get_wallet_balance(db, wallet_id)
+
+    return {
+        "wallet_id": wallet_id,
+        "ledger_entry_id": entry.id,
+        "reference_id": entry.reference_id,
+        "amount": entry.amount,
+        "duplicate": duplicate,
+        "idempotency_key": idempotency_key,
+        **balance,
+        "status": "SUCCEEDED",
+    }

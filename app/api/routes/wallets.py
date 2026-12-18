@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +10,8 @@ from app.database.connection import get_db
 from app.models.user import UserAccount, UserRole
 from app.models.wallet import Wallet
 from app.schemas.wallet import (
+    AgentCashTopUpRead,
+    AgentCashTopUpRequest,
     CardTopUpRead,
     CardTopUpRequest,
     LedgerHistoryRead,
@@ -20,6 +23,7 @@ from app.services.wallet_service import (
     IdempotencyConflictError,
     PaymentFailedError,
     WalletUnavailableError,
+    create_agent_cash_top_up,
     create_card_top_up,
     create_wallet_for_user,
     get_wallet_balance,
@@ -211,3 +215,41 @@ def card_top_up(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{wallet_id}/cash-topups",
+    response_model=AgentCashTopUpRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def agent_cash_top_up(
+    wallet_id: UUID,
+    request: AgentCashTopUpRequest,
+    db: Session = Depends(get_db),
+    current_user: UserAccount = Depends(get_current_user),
+):
+    if current_user.role != UserRole.AGENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only agents can perform cash top-ups.",
+        )
+
+    try:
+        return create_agent_cash_top_up(
+            db=db,
+            wallet_id=wallet_id,
+            amount=request.amount,
+            idempotency_key=request.idempotency_key,
+            actor_user_id=current_user.id,
+            actor_role=current_user.role.value,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WalletUnavailableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
