@@ -24,9 +24,11 @@ from app.models.ledger import (
     ReferenceType,
 )
 from app.models.payment import Payment, PaymentStatus
+from app.models.payment_status_history import PaymentStatusHistory
 from app.models.user import UserAccount
 from app.models.wallet import Wallet, WalletStatus
 from app.models.wallet_hold import HoldStatus, WalletHold
+from app.services.payment_state import transition_payment
 from app.services.wallet_service import (
     capture_wallet_hold,
     create_wallet_hold,
@@ -282,6 +284,21 @@ def release_hold(SessionLocal, wallet_id, hold_id, actor_user_id):
         )
 
 
+def advance_payment_status(SessionLocal, payment_id, *statuses):
+    with SessionLocal() as db:
+        payment = db.get(Payment, payment_id)
+        for status in statuses:
+            transition_payment(
+                db,
+                payment,
+                status,
+                reason="Test setup status transition.",
+                actor_user_id=payment.customer_id,
+                actor_role="CUSTOMER",
+            )
+        db.commit()
+
+
 def test_public_hold_endpoints_are_not_exposed(hold_test_environment):
     client, wallet_id, payment_id, _, headers, _ = hold_test_environment
 
@@ -533,7 +550,7 @@ def test_release_hold_restores_available_funds(
     data = release_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     assert data["status"] == HoldStatus.RELEASED.value
-    assert data["payment_status"] == PaymentStatus.FAILED.value
+    assert data["payment_status"] == PaymentStatus.REFUNDED.value
     assert data["duplicate"] is False
     assert Decimal(data["ledger_balance"]) == Decimal("100.00")
     assert Decimal(data["held_balance"]) == Decimal("0.00")
@@ -549,10 +566,20 @@ def test_release_hold_restores_available_funds(
                 LedgerEntry.entry_type == LedgerEntryType.HOLD_RELEASE,
             )
         ).all()
+        history = db.scalars(
+            select(PaymentStatusHistory)
+            .where(PaymentStatusHistory.payment_id == payment_id)
+            .order_by(PaymentStatusHistory.created_at)
+        ).all()
 
         assert hold.status == HoldStatus.RELEASED
         assert hold.released_at is not None
-        assert payment.status == PaymentStatus.FAILED
+        assert payment.status == PaymentStatus.REFUNDED
+        assert [entry.to_status for entry in history] == [
+            PaymentStatus.FUNDS_HELD,
+            PaymentStatus.FAILED,
+            PaymentStatus.REFUNDED,
+        ]
         assert len(release_entries) == 1
         assert release_entries[0].direction == LedgerDirection.CREDIT
         assert release_entries[0].amount == Decimal("75.00")
@@ -634,4 +661,141 @@ def test_cannot_capture_a_released_hold(hold_test_environment):
         capture_hold(SessionLocal, wallet_id, hold_id, user_id)
 
     with SessionLocal() as db:
+        assert_wallet_audit_reconciliation(db, wallet_id)
+
+
+def test_capture_hold_from_sent_to_biller(hold_test_environment):
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
+
+    with SessionLocal() as db:
+        add_wallet_funds(db, wallet_id)
+
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    advance_payment_status(
+        SessionLocal,
+        payment_id,
+        PaymentStatus.SENT_TO_BILLER,
+    )
+
+    data = capture_hold(
+        SessionLocal,
+        wallet_id,
+        create_data["hold_id"],
+        user_id,
+    )
+
+    assert data["status"] == HoldStatus.CAPTURED.value
+    assert data["payment_status"] == PaymentStatus.COMPLETED.value
+    assert Decimal(data["available_balance"]) == Decimal("25.00")
+
+    with SessionLocal() as db:
+        assert_wallet_audit_reconciliation(db, wallet_id)
+
+
+def test_capture_hold_from_unknown(hold_test_environment):
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
+
+    with SessionLocal() as db:
+        add_wallet_funds(db, wallet_id)
+
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    advance_payment_status(
+        SessionLocal,
+        payment_id,
+        PaymentStatus.SENT_TO_BILLER,
+        PaymentStatus.UNKNOWN,
+    )
+
+    data = capture_hold(
+        SessionLocal,
+        wallet_id,
+        create_data["hold_id"],
+        user_id,
+    )
+
+    assert data["status"] == HoldStatus.CAPTURED.value
+    assert data["payment_status"] == PaymentStatus.COMPLETED.value
+    assert Decimal(data["available_balance"]) == Decimal("25.00")
+
+    with SessionLocal() as db:
+        assert_wallet_audit_reconciliation(db, wallet_id)
+
+
+def test_release_hold_from_sent_to_biller(hold_test_environment):
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
+
+    with SessionLocal() as db:
+        add_wallet_funds(db, wallet_id)
+
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    advance_payment_status(
+        SessionLocal,
+        payment_id,
+        PaymentStatus.SENT_TO_BILLER,
+    )
+
+    data = release_hold(
+        SessionLocal,
+        wallet_id,
+        create_data["hold_id"],
+        user_id,
+    )
+
+    assert data["status"] == HoldStatus.RELEASED.value
+    assert data["payment_status"] == PaymentStatus.REFUNDED.value
+    assert Decimal(data["available_balance"]) == Decimal("100.00")
+
+    with SessionLocal() as db:
+        history = db.scalars(
+            select(PaymentStatusHistory)
+            .where(PaymentStatusHistory.payment_id == payment_id)
+            .order_by(PaymentStatusHistory.created_at)
+        ).all()
+        assert [entry.to_status for entry in history] == [
+            PaymentStatus.FUNDS_HELD,
+            PaymentStatus.SENT_TO_BILLER,
+            PaymentStatus.FAILED,
+            PaymentStatus.REFUNDED,
+        ]
+        assert_wallet_audit_reconciliation(db, wallet_id)
+
+
+def test_release_hold_from_unknown(hold_test_environment):
+    _, wallet_id, payment_id, SessionLocal, _, user_id = hold_test_environment
+
+    with SessionLocal() as db:
+        add_wallet_funds(db, wallet_id)
+
+    create_data = create_hold(SessionLocal, wallet_id, payment_id, user_id)
+    advance_payment_status(
+        SessionLocal,
+        payment_id,
+        PaymentStatus.SENT_TO_BILLER,
+        PaymentStatus.UNKNOWN,
+    )
+
+    data = release_hold(
+        SessionLocal,
+        wallet_id,
+        create_data["hold_id"],
+        user_id,
+    )
+
+    assert data["status"] == HoldStatus.RELEASED.value
+    assert data["payment_status"] == PaymentStatus.REFUNDED.value
+    assert Decimal(data["available_balance"]) == Decimal("100.00")
+
+    with SessionLocal() as db:
+        history = db.scalars(
+            select(PaymentStatusHistory)
+            .where(PaymentStatusHistory.payment_id == payment_id)
+            .order_by(PaymentStatusHistory.created_at)
+        ).all()
+        assert [entry.to_status for entry in history] == [
+            PaymentStatus.FUNDS_HELD,
+            PaymentStatus.SENT_TO_BILLER,
+            PaymentStatus.UNKNOWN,
+            PaymentStatus.FAILED,
+            PaymentStatus.REFUNDED,
+        ]
         assert_wallet_audit_reconciliation(db, wallet_id)

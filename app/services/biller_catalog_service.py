@@ -1,6 +1,3 @@
-from datetime import date, datetime
-from decimal import Decimal
-from enum import Enum
 from typing import Any
 from uuid import UUID
 
@@ -8,11 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.audit_log import AuditLog
 from app.models.biller import Biller
 from app.models.biller_service import BillerService
 from app.models.payment_field_value import PaymentFieldValue
 from app.models.service_input_field import ServiceInputField
+from app.services.audit_service import (
+    commit_with_audit,
+    serialize_value,
+    snapshot_entity,
+)
 
 
 class CatalogNotFoundError(Exception):
@@ -23,29 +24,14 @@ class CatalogConflictError(Exception):
     pass
 
 
-def _serialize_value(value: Any) -> Any:
-    """Convert model values into JSON-compatible values for audit snapshots."""
-    if isinstance(value, UUID):
-        return str(value)
-
-    if isinstance(value, Enum):
-        return value.value
-
-    if isinstance(value, Decimal):
-        return str(value)
-
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
-
-    return value
+_serialize_value = serialize_value
+_snapshot = snapshot_entity
 
 
-def _snapshot(entity: Any) -> dict[str, Any]:
-    """Capture the persisted column values of a catalog entity."""
-    return {
-        column.name: _serialize_value(getattr(entity, column.key))
-        for column in entity.__table__.columns
-    }
+def _catalog_conflict(_: IntegrityError) -> CatalogConflictError:
+    return CatalogConflictError(
+        "The requested change conflicts with existing catalog data"
+    )
 
 
 def _commit_with_audit(
@@ -59,6 +45,7 @@ def _commit_with_audit(
     before_state: dict[str, Any],
     ip_address: str | None,
     after_state: dict[str, Any] | None = None,
+    reason: str | None = None,
 ) -> None:
     """
     Commit a catalog change and its audit record atomically.
@@ -66,36 +53,19 @@ def _commit_with_audit(
     The entity is flushed first so generated values, such as its UUID,
     are available for the audit record. Both are then committed together.
     """
-    try:
-        db.flush()
-
-        audit = AuditLog(
-            actor_user_id=actor_user_id,
-            actor_role=actor_role,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity.id,
-            amount=None,
-            reason=f"Administrative catalog operation: {action}",
-            ip_address=ip_address,
-            before_state=before_state,
-            after_state=(
-                after_state if after_state is not None else _snapshot(entity)
-            ),
-        )
-
-        db.add(audit)
-        db.commit()
-
-    except IntegrityError as exc:
-        db.rollback()
-        raise CatalogConflictError(
-            "The requested change conflicts with existing catalog data"
-        ) from exc
-
-    except Exception:
-        db.rollback()
-        raise
+    commit_with_audit(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        action=action,
+        entity_type=entity_type,
+        entity=entity,
+        before_state=before_state,
+        reason=reason or f"Administrative catalog operation: {action}",
+        ip_address=ip_address,
+        after_state=after_state,
+        on_conflict=_catalog_conflict,
+    )
 
 
 def get_biller(db: Session, biller_id: UUID) -> Biller:

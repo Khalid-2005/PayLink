@@ -3,11 +3,10 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.audit_log import AuditLog
 from app.models.ledger import (
     AccountType,
     LedgerDirection,
@@ -19,6 +18,9 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.user import UserAccount
 from app.models.wallet import Wallet, WalletStatus
 from app.models.wallet_hold import HoldStatus, WalletHold
+from app.services import commission_service
+from app.services.ledger_utils import add_financial_audit, get_ledger_balance
+from app.services.payment_state import transition_payment
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -65,36 +67,8 @@ def _ensure_user_not_blocked(db: Session, user_id: uuid.UUID) -> None:
         )
 
 
-def _add_financial_audit(
-    db: Session,
-    *,
-    actor_user_id: uuid.UUID,
-    actor_role: str,
-    action: str,
-    entry: LedgerEntry,
-    reason: str,
-    before_state: dict,
-    after_state: dict,
-) -> None:
-    """Add an audit record for a financial ledger entry.
-
-    The caller must commit the audit record and ledger entry
-    in the same database transaction.
-    """
-    db.add(
-        AuditLog(
-            actor_user_id=actor_user_id,
-            actor_role=actor_role,
-            action=action,
-            entity_type="LedgerEntry",
-            entity_id=entry.id,
-            amount=entry.amount,
-            reason=reason,
-            ip_address=None,
-            before_state=before_state,
-            after_state=after_state,
-        )
-    )
+_add_financial_audit = add_financial_audit
+_get_ledger_balance = get_ledger_balance
 
 
 def simulate_card_payment(amount: Decimal) -> bool:
@@ -142,34 +116,6 @@ def create_wallet_for_user(db: Session, user_id: uuid.UUID) -> Wallet:
             return existing_wallet
 
         raise
-
-
-def _get_ledger_balance(db: Session, wallet_id: uuid.UUID) -> Decimal:
-    balance_query = (
-        select(
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            LedgerEntry.direction == LedgerDirection.CREDIT,
-                            LedgerEntry.amount,
-                        ),
-                        else_=-LedgerEntry.amount,
-                    )
-                ),
-                ZERO,
-            )
-        )
-        .where(
-            LedgerEntry.wallet_id == wallet_id,
-            LedgerEntry.account_type == AccountType.USER_WALLET,
-            LedgerEntry.entry_type.notin_(
-                [LedgerEntryType.HOLD, LedgerEntryType.HOLD_RELEASE]
-            ),
-        )
-    )
-
-    return Decimal(db.scalar(balance_query))
 
 
 def get_wallet_balance(db: Session, wallet_id: uuid.UUID) -> dict:
@@ -556,8 +502,19 @@ def create_wallet_hold(
         idempotency_key=f"wallet-hold:{payment_id}:create",
     )
 
-    payment.status = PaymentStatus.FUNDS_HELD
     db.add(entry)
+    transition_payment(
+        db,
+        payment,
+        PaymentStatus.FUNDS_HELD,
+        reason="Funds reserved for the referenced payment.",
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        details={
+            "hold_id": str(hold.id),
+            "amount": str(amount),
+        },
+    )
 
     try:
         db.flush()
@@ -633,6 +590,7 @@ def capture_wallet_hold(
     hold_id: uuid.UUID,
     actor_user_id: uuid.UUID,
     actor_role: str,
+    biller_reference: str | None = None,
 ) -> dict:
     wallet = db.scalar(
         select(Wallet)
@@ -683,9 +641,13 @@ def capture_wallet_hold(
             "Only an active hold can be captured."
         )
 
-    if payment.status != PaymentStatus.FUNDS_HELD:
+    if payment.status not in {
+        PaymentStatus.FUNDS_HELD,
+        PaymentStatus.SENT_TO_BILLER,
+        PaymentStatus.UNKNOWN,
+    }:
         raise HoldConflictError(
-            "The payment is not in the funds-held state."
+            "The payment is not in a capturable state."
         )
 
     previous_hold_status = hold.status.value
@@ -707,10 +669,26 @@ def capture_wallet_hold(
     )
 
     hold.status = HoldStatus.CAPTURED
-    payment.status = PaymentStatus.COMPLETED
-    db.add(entry)
 
-    db.flush()
+    if biller_reference is not None:
+        payment.biller_reference = biller_reference
+
+    db.add(entry)
+    transition_payment(
+        db,
+        payment,
+        PaymentStatus.COMPLETED,
+        reason="Reserved funds captured for the payment.",
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        details={
+            "hold_id": str(hold.id),
+            "amount": str(hold.amount),
+            "biller_reference": biller_reference,
+        },
+    )
+
+    commission_service.credit_agent_commission(db, payment)
 
     _add_financial_audit(
         db,
@@ -750,6 +728,8 @@ def release_wallet_hold(
     hold_id: uuid.UUID,
     actor_user_id: uuid.UUID,
     actor_role: str,
+    failure_code: str | None = None,
+    failure_reason: str | None = None,
 ) -> dict:
     wallet = db.scalar(
         select(Wallet)
@@ -784,7 +764,7 @@ def release_wallet_hold(
     release_key = f"wallet-hold:{hold.id}:release"
 
     if hold.status == HoldStatus.RELEASED:
-        if payment.status != PaymentStatus.FAILED:
+        if payment.status != PaymentStatus.REFUNDED:
             raise HoldConflictError(
                 "The released hold has an inconsistent payment status."
             )
@@ -800,9 +780,14 @@ def release_wallet_hold(
             "Only an active hold can be released."
         )
 
-    if payment.status != PaymentStatus.FUNDS_HELD:
+    if payment.status not in {
+        PaymentStatus.FUNDS_HELD,
+        PaymentStatus.SENT_TO_BILLER,
+        PaymentStatus.UNKNOWN,
+        PaymentStatus.FAILED,
+    }:
         raise HoldConflictError(
-            "The payment is not in the funds-held state."
+            "The payment is not in a releasable state."
         )
 
     previous_hold_status = hold.status.value
@@ -825,10 +810,41 @@ def release_wallet_hold(
 
     hold.status = HoldStatus.RELEASED
     hold.released_at = datetime.now(timezone.utc)
-    payment.status = PaymentStatus.FAILED
+
+    if failure_code is not None:
+        payment.failure_code = failure_code
+
+    if failure_reason is not None:
+        payment.failure_reason = failure_reason
+
     db.add(entry)
 
-    db.flush()
+    if payment.status != PaymentStatus.FAILED:
+        transition_payment(
+            db,
+            payment,
+            PaymentStatus.FAILED,
+            reason=failure_reason or "The biller refused the payment.",
+            actor_user_id=actor_user_id,
+            actor_role=actor_role,
+            details={
+                "hold_id": str(hold.id),
+                "failure_code": failure_code,
+            },
+        )
+
+    transition_payment(
+        db,
+        payment,
+        PaymentStatus.REFUNDED,
+        reason="Reserved funds released after payment failure.",
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        details={
+            "hold_id": str(hold.id),
+            "amount": str(hold.amount),
+        },
+    )
 
     _add_financial_audit(
         db,

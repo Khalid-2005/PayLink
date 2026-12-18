@@ -158,12 +158,19 @@ def unblock_user(
                 "Only customer accounts can be unblocked."
             )
 
-        if not target.is_blocked:
+        now = datetime.now(timezone.utc)
+        blocked_until = target.blocked_until
+        if blocked_until is not None and blocked_until.tzinfo is None:
+            blocked_until = blocked_until.replace(tzinfo=timezone.utc)
+
+        has_active_temp_block = (
+            blocked_until is not None and blocked_until > now
+        )
+
+        if not target.is_blocked and not has_active_temp_block:
             raise UserManagementConflictError(
                 "This user is not currently blocked."
             )
-
-        now = datetime.now(timezone.utc)
 
         before_state = {
             "is_blocked": target.is_blocked,
