@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -126,8 +125,7 @@ def test_duplicate_while_sent_to_biller_does_not_call_biller_again(
         )
         payment.inquiry_id = db.scalar(
             select(payment_service.BillInquiry.id).where(
-                payment_service.BillInquiry.reference
-                == inquiry["reference"]
+                payment_service.BillInquiry.reference == inquiry["reference"]
             )
         )
         db.commit()

@@ -1,145 +1,67 @@
+# PayLink — Phase 2 Final System
 
+PayLink is a FastAPI bill-payment and digital-wallet backend. It includes PostgreSQL persistence, wallet holds and ledger accounting, biller adapters (ElectroCo v2, AquaCo SOAP-style mock, TopUpNet asynchronous REST), transactional outbox events, RabbitMQ notification/reconciliation workers, and settlement reconciliation.
 
-\# PayLink
+## Requirements
 
+- Docker Desktop with Docker Compose v2
+- Git
 
+## Run locally
 
-PayLink is a bill payment and digital wallet backend system.
-
-
-
-\## Technology Stack
-
-
-
-\- Python 3.12
-
-\- FastAPI
-
-\- PostgreSQL 16
-
-\- SQLAlchemy
-
-\- Docker \& Docker Compose
-
-\- Pytest
-
-\- Ruff
-
-
-
-\## Requirements
-
-
-
-\- Docker Desktop
-
-\- Docker Compose
-
-
-
-\## Run the Project
-
-
-
-Clone the repository:
-
-
+Clone this repository using the HTTPS URL shown by GitHub's **Code** button, then enter the project directory. Copy `.env.example` to `.env` and replace all development secrets before exposing services beyond localhost.
 
 ```bash
-
-git clone YOUR\_REPOSITORY\_URL
-
-cd PayLink
-
-```
-
-
-
-Start the application:
-
-
-
-```bash
-
+cp .env.example .env
 docker compose up --build -d
-
 ```
 
+The Compose stack starts PostgreSQL, RabbitMQ, the API, ElectroCo v2 mock, AquaCo mock, TopUpNet mock, outbox publisher, notification consumer/retry worker, and reconciliation consumer. Migrations run before application services.
 
+## Verify
 
-\## API Documentation
-
-
-
-http://localhost:8000/docs
-
-
-
-\## Health Check
-
-
-
-http://localhost:8000/health
-
-
-
-\## Run Tests
-
-
+- API docs: http://localhost:8000/docs
+- API health: http://localhost:8000/health
+- ElectroCo v2 mock health: http://localhost:9001/health
+- AquaCo mock health: http://localhost:9002/health
+- TopUpNet mock health: http://localhost:9003/health
+- RabbitMQ management: http://localhost:15672
 
 ```bash
-
-pytest
-
+docker compose ps
+docker compose logs --tail=100 api notification-consumer reconciliation-consumer
 ```
 
-
-
-\## Run Linter
-
-
+## Tests and quality
 
 ```bash
-
-ruff check .
-
+python -m ruff check .
+python -m pytest --cov=app/services --cov-report=term-missing --cov-fail-under=70
 ```
 
-## Fees, Promotions & Agent Payments
+For the PostgreSQL/RabbitMQ payment-notification E2E test, set `PAYLINK_E2E_DATABASE_URL` and `RABBITMQ_URL` to an isolated test database and broker before running `tests/integration/test_payment_notification_e2e.py`.
 
-### Seed Default Fee & Commission Rules
+## ElectroCo API v2 contract
 
-After creating billers and services, seed default service fee rules and the default 40% agent commission rule (idempotent across runs and dates):
+The assignment does not prescribe literal v2 field names or a signing algorithm. This project therefore defines and documents a mock-only v2 contract in `docs/integrations/electroco-v2.md`: `service_id`, `meter_id`, `client_reference`, `invoice_reference`, and integer `amount_piasters`. Every request is signed with HMAC-SHA256 over method, path, timestamp and exact body bytes. The signing secret is configured using `PAYLINK_ELECTROCO_SIGNING_SECRET`. This is an internally defined teaching mock contract, not an official ElectroCo production specification.
 
-```bash
-python -m app.scripts.seed_fees
-```
+## TopUpNet asynchronous callback
 
-Optional: configure a zero-fee promotion for a biller/service during an inclusive date range (Egypt `Africa/Cairo` calendar dates):
+TopUpNet first returns `accepted`; its mock later POSTs a signed callback to `POST /api/v1/callbacks/topupnet`. The receiver verifies the HMAC and timestamp, validates payment reference, transaction ID and amount, stores callback receipts under a unique callback ID, and applies the outcome only while the payment is `Unknown`. Redelivery is counted and ignored. See `docs/integrations/topupnet-callback.md`.
 
-```bash
-python -m app.scripts.seed_fees \
-  --promotion-biller-code ELECTROCO \
-  --promotion-service-code ELEC \
-  --promotion-start 2026-12-17 \
-  --promotion-end 2026-12-31
-```
+## Deployment and rollback
 
-### Agent-Assisted Inquiries & Payments
+Every push and pull request runs lint, migrations, tests with a domain-service coverage threshold, Compose validation and image builds. Pushes to `main` deploy on a self-hosted GitHub Actions runner labelled `paylink-local`; the job checks `/health` and attempts rollback to the prior commit if health verification fails. Runner setup and rollback details are in `docs/devops.md`.
 
-Authorized `AGENT` accounts must include `customer_id` in the request body when calling `POST /api/v1/bill-inquiries` and `POST /api/v1/payments` on behalf of a customer. Customer funds are debited from the target customer's wallet, and upon payment completion the agent's wallet is credited with 40% of the service fee (`0.00` during zero-fee promotions).
+## Project evidence
 
-## AquaCo Mock Integration
+- `docs/pattern-catalogue.md` — five pattern mapping and critique/evidence structure.
+- `docs/adr/` — three architecture decision records; team sign-off remains a human review action.
+- `docs/architecture-quality-analysis.md` — performance, availability and modifiability analysis.
+- `docs/deployment-comparison.md` — local deployment compared with VM and managed containers.
+- `docs/prompt-log.md` and `docs/Noor-prompt-log.md` — AI usage records. Reconstructed summaries are labelled; they are not presented as verbatim transcripts.
+- `docs/demo-script.md` — timed eight-minute demonstration plan.
 
-AquaCo uses a SOAP-style XML-over-HTTP mock server. Run it locally with:
+## Important submission checks
 
-```bash
-uvicorn mocks.aquaco.app:app --host 0.0.0.0 --port 9002
-```
-
-Docker Compose starts it as `aquaco-mock` on port `9002` and configures the API with `PAYLINK_AQUACO_BASE_URL=http://aquaco-mock:9002`. See [docs/aquaco-integration.md](docs/aquaco-integration.md) for the SOAP contract, fixtures, error codes, and environment variables.
-
-
-
-
+The source archive cannot prove Git's historical failing-test-first commit sequence, an actual 100 payments/second sustained benchmark, a live deployment on the team's self-hosted runner, final ADR approvals, or a recorded eight-minute video. These require execution or team evidence; do not report them as completed until the corresponding evidence is attached.

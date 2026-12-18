@@ -161,9 +161,7 @@ def calculate_fee(
 
     if rule.fee_type == FeeType.FIXED:
         if rule.fixed_amount is None:
-            raise FeeConfigurationError(
-                "Fixed fee rule is missing fixed_amount."
-            )
+            raise FeeConfigurationError("Fixed fee rule is missing fixed_amount.")
         fee = _as_decimal(rule.fixed_amount)
     elif rule.fee_type == FeeType.PERCENTAGE:
         if rule.percentage_rate is None:
@@ -190,8 +188,7 @@ def calculate_fee(
             )
 
         fee = _money(
-            _as_decimal(tier.fee_amount)
-            + amount * _as_decimal(tier.percentage_rate)
+            _as_decimal(tier.fee_amount) + amount * _as_decimal(tier.percentage_rate)
         )
     else:
         raise FeeConfigurationError("Unsupported fee rule type.")
@@ -278,8 +275,8 @@ def seed_default_fee_rules(
             skipped += 1
             continue
 
-        fee_type, fixed_amount, percentage_rate, min_fee = (
-            _default_rule_values(biller.category)
+        fee_type, fixed_amount, percentage_rate, min_fee = _default_rule_values(
+            biller.category
         )
 
         rule = FeeRule(
@@ -345,9 +342,7 @@ def seed_zero_fee_promotion(
     if biller_id is not None:
         biller = db.get(Biller, biller_id)
     elif biller_code is not None:
-        biller = db.scalar(
-            select(Biller).where(Biller.code == biller_code)
-        )
+        biller = db.scalar(select(Biller).where(Biller.code == biller_code))
 
     if biller_id is not None or biller_code is not None:
         if biller is None:
@@ -370,9 +365,7 @@ def seed_zero_fee_promotion(
             if biller is None:
                 raise ValueError("Biller not found.")
     elif service_code is not None:
-        query = select(BillerService).where(
-            BillerService.code == service_code
-        )
+        query = select(BillerService).where(BillerService.code == service_code)
 
         if biller is not None:
             query = query.where(BillerService.biller_id == biller.id)
@@ -396,26 +389,19 @@ def seed_zero_fee_promotion(
                 raise ValueError("Biller not found.")
     elif biller is not None:
         services = db.scalars(
-            select(BillerService).where(
-                BillerService.biller_id == biller.id
-            )
+            select(BillerService).where(BillerService.biller_id == biller.id)
         ).all()
 
         if len(services) != 1:
-            raise ValueError(
-                "Provide a service id or service code for this biller."
-            )
+            raise ValueError("Provide a service id or service code for this biller.")
 
         service = services[0]
     else:
         raise ValueError(
-            "A biller and/or service must be explicitly configured "
-            "for a promotion."
+            "A biller and/or service must be explicitly configured for a promotion."
         )
 
-    promotion_name = name or (
-        f"Zero-fee promotion: {biller.code}/{service.code}"
-    )
+    promotion_name = name or (f"Zero-fee promotion: {biller.code}/{service.code}")
 
     existing = db.scalar(
         select(Promotion)
@@ -486,9 +472,7 @@ def _build_fee_tiers(raw_tiers: list[Any]) -> list[FeeTier]:
                     from_amount=raw["from_amount"],
                     to_amount=raw["to_amount"],
                     fee_amount=raw["fee_amount"],
-                    percentage_rate=raw.get(
-                        "percentage_rate", Decimal("0.0000")
-                    ),
+                    percentage_rate=raw.get("percentage_rate", Decimal("0.0000")),
                 )
             )
         else:
@@ -633,23 +617,17 @@ def update_fee_rule(
     merged_service_id = payload.get("service_id", rule.service_id)
     merged_fee_type = payload.get("fee_type", rule.fee_type)
     merged_fixed_amount = (
-        payload["fixed_amount"]
-        if "fixed_amount" in payload
-        else rule.fixed_amount
+        payload["fixed_amount"] if "fixed_amount" in payload else rule.fixed_amount
     )
     merged_percentage_rate = (
         payload["percentage_rate"]
         if "percentage_rate" in payload
         else rule.percentage_rate
     )
-    merged_min_fee = (
-        payload["min_fee"] if "min_fee" in payload else rule.min_fee
-    )
+    merged_min_fee = payload["min_fee"] if "min_fee" in payload else rule.min_fee
     merged_effective_from = payload.get("effective_from", rule.effective_from)
     merged_effective_to = (
-        payload["effective_to"]
-        if "effective_to" in payload
-        else rule.effective_to
+        payload["effective_to"] if "effective_to" in payload else rule.effective_to
     )
     merged_is_active = payload.get("is_active", rule.is_active)
 

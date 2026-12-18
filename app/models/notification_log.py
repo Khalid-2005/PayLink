@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -65,6 +64,10 @@ class NotificationLog(Base):
     channel: Mapped[NotificationChannel] = mapped_column(
         notification_channel_type,
         nullable=False,
+    )
+
+    source_event_key: Mapped[str | None] = mapped_column(
+        String(255), unique=True, nullable=True
     )
 
     recipient: Mapped[str] = mapped_column(

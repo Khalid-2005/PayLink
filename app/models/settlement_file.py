@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import date, datetime
@@ -31,7 +30,9 @@ class SettlementFile(Base):
     __tablename__ = "settlement_file"
     __table_args__ = (
         UniqueConstraint(
-            "biller_id", "file_name", "settlement_date",
+            "biller_id",
+            "file_name",
+            "settlement_date",
             name="uq_settlement_file_biller_name_date",
         ),
     )
@@ -43,9 +44,7 @@ class SettlementFile(Base):
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     settlement_date: Mapped[date] = mapped_column(Date, nullable=False)
     total_records: Mapped[int] = mapped_column(Integer, nullable=False)
-    total_amount: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False
-    )
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
 
     status: Mapped[SettlementFileStatus] = mapped_column(
         Enum(SettlementFileStatus, name="settlement_file_status"),

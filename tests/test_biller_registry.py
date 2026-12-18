@@ -1,6 +1,7 @@
 import pytest
 
 from app.integrations.billers.aquaco import AquaCoAdapter
+from app.integrations.billers.topupnet import TopUpNetAdapter
 from app.integrations.billers.config import get_biller_timeout
 from app.integrations.billers.registry import (
     UnsupportedBiller,
@@ -54,6 +55,13 @@ def test_gateway_normalizes_code_and_caches_adapter(monkeypatch):
 
     assert isinstance(first, AquaCoAdapter)
     assert first is second
+
+
+def test_gateway_builds_topupnet_adapter_from_environment(monkeypatch):
+    monkeypatch.setenv("PAYLINK_TOPUPNET_BASE_URL", "http://topupnet.test:9003")
+    adapter = get_biller_gateway().get_adapter(_biller("TOPUPNET"))
+    assert isinstance(adapter, TopUpNetAdapter)
+    assert adapter.base_url == "http://topupnet.test:9003"
 
 
 def test_gateway_rejects_unknown_biller():

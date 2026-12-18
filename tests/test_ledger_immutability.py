@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -139,9 +138,7 @@ def test_direct_sql_delete_is_rejected(ledger_environment):
     SessionLocal, entry_id = ledger_environment
 
     with SessionLocal() as db:
-        statement = delete(LedgerEntry).where(
-            LedgerEntry.id == entry_id
-        )
+        statement = delete(LedgerEntry).where(LedgerEntry.id == entry_id)
 
         with pytest.raises(IntegrityError):
             db.execute(statement)
@@ -177,8 +174,7 @@ def test_new_ledger_entries_can_still_be_inserted(ledger_environment):
 
         saved_entry = db.scalar(
             select(LedgerEntry).where(
-                LedgerEntry.idempotency_key
-                == "ledger-immutability-new-entry"
+                LedgerEntry.idempotency_key == "ledger-immutability-new-entry"
             )
         )
 

@@ -1,45 +1,45 @@
 # ADR-003: Evolving Notifications and Reconciliation
 
-- **Status:** Proposed for team review
-- **Date:** 2026-12-16
+- **Status:** Proposed — implementation present; team ratification pending
+- **Date:** 2026-12-18
 - **Owners:** C (draft); A and B review
 
 ## Context
-
-Notifications and Reconciliation must be decoupled from the payment request path. A notification-provider outage must not roll back a successful payment. Reconciliation consumes settlement files and should run independently of payment processing. The final Phase 2 architecture must run the evolved components in Docker Compose.
+Notifications must not run on the payment request path. A provider outage must not roll back a successful payment. Settlement reconciliation is a separate workflow that consumes settlement files and produces support-facing discrepancy reports. Both capabilities need durable work delivery and independent execution.
 
 ## Options considered
 
 ### Option 1 — In-process observer/event bus
+- Advantages: minimal infrastructure, simple unit tests and no broker operations.
+- Disadvantages: in-memory events can be lost on process failure; workers share the API lifecycle and cannot be independently scaled.
 
-- Advantages: minimal infrastructure, simple local tests, low operational overhead.
-- Disadvantages: process failure can lose in-memory events; workers share application lifecycle; limited isolation and horizontal scaling.
+### Option 2 — RabbitMQ with a transactional outbox
+- Advantages: durable broker queues, independent workers, publisher confirms, retry/dead-letter handling and transport decoupling. Outbox records commit atomically with payment state changes.
+- Disadvantages: extra infrastructure and operational configuration; delivery is at-least-once, so consumers must be idempotent.
 
-### Option 2 — Message broker (RabbitMQ)
+### Option 3 — Database-backed polling without a broker
+- Advantages: durable work records and fewer infrastructure components.
+- Disadvantages: polling latency and database contention; less flexible fan-out and consumer isolation.
 
-- Advantages: durable queues, independent consumers, retry/dead-letter support, clear service boundaries, Docker Compose support.
-- Disadvantages: additional service and operational configuration; message delivery is at-least-once and consumers must be idempotent.
-
-### Option 3 — Separate services with database-backed polling
-
-- Advantages: independent deployment and durable work records without a separate broker.
-- Disadvantages: polling latency, database contention, more complex lease/locking behavior.
-
-## Proposed decision
-
-Use RabbitMQ as the transport for payment-result events consumed by Notifications and Reconciliation workers. Keep event contracts independent of the transport so local unit tests can use an in-process test publisher. Consumers must be idempotent. This proposal requires A/B agreement on the payment event schema before production wiring.
+## Decision
+Use a PostgreSQL transactional outbox for payment-result events and RabbitMQ as the transport. Payment state changes and outbox rows are committed in the same database transaction. A separate publisher sends persistent messages with publisher confirms. Notifications run in a separate consumer process and use a stable source-event key to avoid duplicate notification records on redelivery. Reconciliation settlement-file submissions are also published through the outbox and handled by a dedicated reconciliation consumer.
 
 ## Consequences
+- Payment success/failure is not coupled to RabbitMQ availability.
+- Publisher delivery is at-least-once; notification creation and reconciliation submission must be idempotent.
+- Provider delivery failures are handled by the existing notification retry service.
+- Reconciliation retries and dead-letter handling are isolated from the payment API.
+- RabbitMQ and workers are represented in Docker Compose.
 
-- Payment Processing publishes a versioned payment-result event after its database transaction commits.
-- Notifications consumes the event and creates channel-specific delivery records.
-- Reconciliation remains a separate workflow triggered by settlement-file arrival/schedule; it may publish discrepancy/report events later.
-- Provider failure must not affect the payment status.
-- RabbitMQ and the worker processes must be added to Docker Compose before the architecture-evolution requirement is considered complete.
-
-## Review checklist
-
+## Review checklist — implementation evidence
+- [x] Outbox event persistence and publisher worker exist.
+- [x] Notification consumer and retry worker exist.
+- [x] Reconciliation consumer and retry/DLQ topology exist.
+- [x] Docker Compose defines the broker and independent workers.
+- [x] Unit/integration tests exist for outbox, notification consumer and reconciliation service.
 - [ ] A confirms database/outbox and migration implications.
-- [ ] B approves event names, payload, and publication timing.
-- [ ] C implements consumers and retry/idempotency behavior.
-- [ ] Team verifies worker startup, health checks, and restart behavior in Docker Compose.
+- [ ] B approves event names, payload and publication timing.
+- [ ] C confirms consumer idempotency, retry and DLQ behavior with the team.
+- [ ] Team verifies restart and broker-outage recovery in the actual Docker environment.
+
+**Approval note:** implementation checkboxes describe repository evidence. Owner approval and live Compose recovery verification remain team actions; this ADR must not be marked Accepted until those reviews occur.

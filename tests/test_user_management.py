@@ -1,4 +1,3 @@
-
 import uuid
 
 import pytest
@@ -93,9 +92,7 @@ def create_authenticated_user(db, role=UserRole.CUSTOMER):
 
 
 def audit_count(db):
-    return db.scalar(
-        select(func.count()).select_from(AuditLog)
-    )
+    return db.scalar(select(func.count()).select_from(AuditLog))
 
 
 # --------------------------------------------------
@@ -166,16 +163,11 @@ def test_unblock_customer_creates_audit_record(db):
     assert result.block_reason is None
     assert result.blocked_until is None
 
-    audits = db.scalars(
-        select(AuditLog).order_by(AuditLog.action)
-    ).all()
+    audits = db.scalars(select(AuditLog).order_by(AuditLog.action)).all()
 
     assert len(audits) == 2
 
-    unblock_audit = next(
-        audit for audit in audits
-        if audit.action == "USER_UNBLOCK"
-    )
+    unblock_audit = next(audit for audit in audits if audit.action == "USER_UNBLOCK")
 
     assert unblock_audit.actor_user_id == admin.id
     assert unblock_audit.actor_role == "ADMIN"
@@ -377,14 +369,9 @@ def test_support_can_unblock_customer_through_api(client, db):
     assert response.status_code == 200
     assert response.json()["is_blocked"] is False
 
-    audits = db.scalars(
-        select(AuditLog).order_by(AuditLog.action)
-    ).all()
+    audits = db.scalars(select(AuditLog).order_by(AuditLog.action)).all()
 
-    unblock_audit = next(
-        audit for audit in audits
-        if audit.action == "USER_UNBLOCK"
-    )
+    unblock_audit = next(audit for audit in audits if audit.action == "USER_UNBLOCK")
 
     assert unblock_audit.actor_user_id == support.id
     assert unblock_audit.reason == "Issue resolved"

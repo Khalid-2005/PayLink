@@ -16,28 +16,25 @@ ZERO = Decimal("0.00")
 
 
 def get_ledger_balance(db: Session, wallet_id: uuid.UUID) -> Decimal:
-    balance_query = (
-        select(
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            LedgerEntry.direction == LedgerDirection.CREDIT,
-                            LedgerEntry.amount,
-                        ),
-                        else_=-LedgerEntry.amount,
-                    )
-                ),
-                ZERO,
-            )
-        )
-        .where(
-            LedgerEntry.wallet_id == wallet_id,
-            LedgerEntry.account_type == AccountType.USER_WALLET,
-            LedgerEntry.entry_type.notin_(
-                [LedgerEntryType.HOLD, LedgerEntryType.HOLD_RELEASE]
+    balance_query = select(
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        LedgerEntry.direction == LedgerDirection.CREDIT,
+                        LedgerEntry.amount,
+                    ),
+                    else_=-LedgerEntry.amount,
+                )
             ),
+            ZERO,
         )
+    ).where(
+        LedgerEntry.wallet_id == wallet_id,
+        LedgerEntry.account_type == AccountType.USER_WALLET,
+        LedgerEntry.entry_type.notin_(
+            [LedgerEntryType.HOLD, LedgerEntryType.HOLD_RELEASE]
+        ),
     )
 
     return Decimal(db.scalar(balance_query))

@@ -1,4 +1,3 @@
-
 from datetime import date, datetime
 from decimal import Decimal
 from io import StringIO
@@ -86,10 +85,7 @@ def test_reconciliation_flags_failed_payment_present_in_settlement():
     engine, db, biller, payment = _db()
 
     try:
-        csv_data = (
-            "biller_reference,amount,status\n"
-            "BILL-1,100.00,COMPLETED\n"
-        )
+        csv_data = "biller_reference,amount,status\nBILL-1,100.00,COMPLETED\n"
 
         result = ReconciliationService().reconcile(
             db,
@@ -102,8 +98,7 @@ def test_reconciliation_flags_failed_payment_present_in_settlement():
         assert result.report.status.value == "COMPLETED"
         assert result.report.mismatched_count == 1
         assert (
-            result.discrepancies[0].discrepancy_type
-            == DiscrepancyType.STATUS_MISMATCH
+            result.discrepancies[0].discrepancy_type == DiscrepancyType.STATUS_MISMATCH
         )
         assert result.discrepancies[0].payment_id == payment.id
 
@@ -130,10 +125,7 @@ def test_reconciliation_flags_amount_mismatch_and_unknown_biller_payment():
             StringIO(csv_data),
         )
 
-        types = {
-            item.discrepancy_type
-            for item in result.discrepancies
-        }
+        types = {item.discrepancy_type for item in result.discrepancies}
 
         assert DiscrepancyType.AMOUNT_MISMATCH in types
         assert DiscrepancyType.MISSING_IN_PAYLINK in types
@@ -183,10 +175,7 @@ def test_reconciliation_ignores_payments_completed_outside_settlement_date():
         db.add(old_payment)
         db.commit()
 
-        csv_data = (
-            "biller_reference,amount,status\n"
-            "BILL-1,100.00,FAILED\n"
-        )
+        csv_data = "biller_reference,amount,status\nBILL-1,100.00,FAILED\n"
 
         result = ReconciliationService().reconcile(
             db,
@@ -227,10 +216,7 @@ def test_reconciliation_detects_duplicate_paylink_biller_references():
         db.add(duplicate_payment)
         db.commit()
 
-        csv_data = (
-            "biller_reference,amount,status\n"
-            "BILL-1,100.00,FAILED\n"
-        )
+        csv_data = "biller_reference,amount,status\nBILL-1,100.00,FAILED\n"
 
         result = ReconciliationService().reconcile(
             db,
@@ -248,10 +234,7 @@ def test_reconciliation_detects_duplicate_paylink_biller_references():
 
         assert len(duplicate_discrepancies) == 2
 
-        affected_payment_ids = {
-            item.payment_id
-            for item in duplicate_discrepancies
-        }
+        affected_payment_ids = {item.payment_id for item in duplicate_discrepancies}
 
         assert affected_payment_ids == {
             payment.id,
@@ -260,6 +243,36 @@ def test_reconciliation_detects_duplicate_paylink_biller_references():
 
         assert result.report.matched_count == 0
         assert result.report.mismatched_count == 2
+
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_reconciliation_includes_failed_payment_without_completed_at():
+    engine, db, biller, payment = _db()
+
+    try:
+        payment.completed_at = None
+        payment.created_at = datetime(2026, 12, 16, 12, 0, 0)
+        db.commit()
+
+        csv_data = "biller_reference,amount,status\nBILL-1,100.00,COMPLETED\n"
+
+        result = ReconciliationService().reconcile(
+            db,
+            biller.id,
+            "failed-payment-no-completed-at.csv",
+            date(2026, 12, 16),
+            StringIO(csv_data),
+        )
+
+        assert result.report.matched_count == 0
+        assert result.report.mismatched_count == 1
+        assert result.discrepancies[0].payment_id == payment.id
+        assert (
+            result.discrepancies[0].discrepancy_type == DiscrepancyType.STATUS_MISMATCH
+        )
 
     finally:
         db.close()

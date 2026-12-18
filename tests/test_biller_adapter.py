@@ -1,4 +1,3 @@
-
 import json
 from decimal import Decimal
 
@@ -23,6 +22,7 @@ def _adapter(handler):
     )
     return ElectroCoAdapter(
         base_url="http://electroco.test",
+        signing_secret="test-electroco-secret",
         timeout=10,
         client=client,
     )
@@ -30,11 +30,14 @@ def _adapter(handler):
 
 def test_inquiry_success():
     def handler(request):
-        assert request.url.path == "/inquiries"
-        assert json.loads(request.content)["meter_number"] == "M-100"
+        assert request.url.path == "/v2/inquiries"
+        payload = json.loads(request.content)
+        assert payload == {"service_id": "ELEC", "meter_id": "M-100"}
+        assert request.headers["X-API-Version"] == "2"
+        assert request.headers["X-ElectroCo-Signature"].startswith("sha256=")
         return httpx.Response(
             200,
-            json={"bill_amount": "125.50", "bill_reference": "B-1"},
+            json={"amount_piasters": 12550, "invoice_reference": "B-1"},
         )
 
     result = _adapter(handler).inquire(
@@ -89,13 +92,11 @@ def test_malformed_json_is_mapped_to_protocol_error():
 
 def test_payment_completed_and_rejected():
     def completed_handler(request):
-        return httpx.Response(
-            200,
-            json={
-                "status": "PAID",
-                "biller_reference": "PAY-1",
-            },
-        )
+        payload = json.loads(request.content)
+        assert request.url.path == "/v2/payments"
+        assert payload["amount_piasters"] == 12550
+        assert payload["client_reference"] == "PL-1"
+        return httpx.Response(200, json={"payment_status": "PAID", "provider_reference": "PAY-1"})
 
     result = _adapter(completed_handler).pay(
         BillerPaymentRequest(
@@ -113,7 +114,7 @@ def test_payment_completed_and_rejected():
         return httpx.Response(
             200,
             json={
-                "status": "REJECTED",
+                "payment_status": "REJECTED",
                 "error_code": "BILL_PAID",
                 "message": "Already paid.",
             },
@@ -136,7 +137,7 @@ def test_payment_completed_and_rejected():
 def test_query_status_outcomes():
     def status_handler(status, code=200, error_code=None, message=None):
         def handler(request):
-            body = {"status": status}
+            body = {"payment_status": status}
             if error_code:
                 body["error_code"] = error_code
             if message:

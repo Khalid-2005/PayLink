@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -47,9 +46,7 @@ def _get_accessible_wallet(
     wallet_id: UUID,
     current_user: UserAccount,
 ) -> Wallet:
-    wallet = db.scalar(
-        select(Wallet).where(Wallet.id == wallet_id)
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id))
 
     if wallet is None:
         raise HTTPException(

@@ -249,9 +249,7 @@ def test_promotion_active_expired_future_and_other_target(payment_env):
         assert other.promotion_id is None
 
 
-def test_cairo_timezone_effective_date_and_tie_breaking(
-    payment_env, monkeypatch
-):
+def test_cairo_timezone_effective_date_and_tie_breaking(payment_env, monkeypatch):
     class FakeCairoMidnight:
         @staticmethod
         def now(tz=None):
@@ -352,9 +350,7 @@ def test_cairo_timezone_effective_date_and_tie_breaking(
         (Decimal("Infinity"), ValueError),
     ],
 )
-def test_calculate_fee_rejects_invalid_amounts(
-    payment_env, bad_amount, exc_type
-):
+def test_calculate_fee_rejects_invalid_amounts(payment_env, bad_amount, exc_type):
     with payment_env.SessionLocal() as db:
         with pytest.raises(exc_type):
             fee_service.calculate_fee(
@@ -490,9 +486,7 @@ def test_seed_default_fee_rules_idempotent_across_dates(payment_env):
         db.commit()
 
         # Seeding on same day skips both existing services
-        first = fee_service.seed_default_fee_rules(
-            db, effective_from=date(2026, 12, 1)
-        )
+        first = fee_service.seed_default_fee_rules(db, effective_from=date(2026, 12, 1))
         assert first["rules_created"] == 0
         assert first["services_skipped"] == 2
 
@@ -520,9 +514,7 @@ def test_seed_default_fee_rules_idempotent_across_dates(payment_env):
         assert fourth["rules_created"] == 0
 
         rule_count = db.scalar(
-            select(func.count(FeeRule.id)).where(
-                FeeRule.service_id == fresh_service.id
-            )
+            select(func.count(FeeRule.id)).where(FeeRule.service_id == fresh_service.id)
         )
         assert rule_count == 1
 

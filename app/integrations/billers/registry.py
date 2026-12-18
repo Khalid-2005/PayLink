@@ -1,4 +1,3 @@
-
 from collections.abc import Callable
 
 from app.integrations.billers.aquaco import AquaCoAdapter
@@ -7,8 +6,11 @@ from app.integrations.billers.config import (
     get_aquaco_base_url,
     get_biller_timeout,
     get_electroco_base_url,
+    get_electroco_signing_secret,
+    get_topupnet_base_url,
 )
 from app.integrations.billers.electroco import ElectroCoAdapter
+from app.integrations.billers.topupnet import TopUpNetAdapter
 from app.models.biller import Biller
 
 
@@ -30,6 +32,7 @@ class BillerGateway:
         self._factories = adapter_factories or {
             "ELECTROCO": self._build_electroco,
             "AQUACO": self._build_aquaco,
+            "TOPUPNET": self._build_topupnet,
         }
         self._adapters: dict[str, BillerAdapter] = {}
 
@@ -37,6 +40,7 @@ class BillerGateway:
     def _build_electroco() -> BillerAdapter:
         return ElectroCoAdapter(
             base_url=get_electroco_base_url(),
+            signing_secret=get_electroco_signing_secret(),
             timeout=get_biller_timeout(),
         )
 
@@ -44,6 +48,14 @@ class BillerGateway:
     def _build_aquaco() -> BillerAdapter:
         return AquaCoAdapter(
             base_url=get_aquaco_base_url(),
+            timeout=get_biller_timeout(),
+        )
+
+
+    @staticmethod
+    def _build_topupnet() -> BillerAdapter:
+        return TopUpNetAdapter(
+            base_url=get_topupnet_base_url(),
             timeout=get_biller_timeout(),
         )
 

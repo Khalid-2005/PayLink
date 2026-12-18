@@ -1,4 +1,3 @@
-
 import os
 import threading
 import uuid
@@ -100,9 +99,7 @@ def test_two_workers_do_not_process_the_same_notification():
             notification_id = notification.id
 
         blocking_provider = BlockingProvider()
-        worker = NotificationRetryService(
-            {NotificationChannel.SMS: blocking_provider}
-        )
+        worker = NotificationRetryService({NotificationChannel.SMS: blocking_provider})
 
         def run_first_worker():
             try:

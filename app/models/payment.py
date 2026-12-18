@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -33,9 +32,7 @@ class PaymentStatus(str, enum.Enum):
 payment_status_type = Enum(
     PaymentStatus,
     name="payment_status",
-    values_callable=lambda enum_class: [
-        member.value for member in enum_class
-    ],
+    values_callable=lambda enum_class: [member.value for member in enum_class],
 )
 
 
@@ -59,9 +56,7 @@ class Payment(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    reference: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False
-    )
+    reference: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     idempotency_key: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False
     )
@@ -85,18 +80,10 @@ class Payment(Base):
         ForeignKey("promotion.id"), nullable=True
     )
 
-    amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    fee_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    commission_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    total_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fee_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    commission_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     status: Mapped[PaymentStatus] = mapped_column(
         payment_status_type,
@@ -111,15 +98,9 @@ class Payment(Base):
         nullable=False,
     )
 
-    biller_reference: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
-    failure_code: Mapped[str | None] = mapped_column(
-        String(100), nullable=True
-    )
-    failure_reason: Mapped[str | None] = mapped_column(
-        String(500), nullable=True
-    )
+    biller_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     unknown_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

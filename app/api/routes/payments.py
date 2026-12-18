@@ -1,4 +1,3 @@
-
 from datetime import date, datetime
 from uuid import UUID
 
@@ -93,11 +92,7 @@ def create_bill_inquiry(
         TargetCustomerNotFoundError,
         TargetCustomerUnavailableError,
     ) as exc:
-        status_code = (
-            404
-            if isinstance(exc, TargetCustomerNotFoundError)
-            else 403
-        )
+        status_code = 404 if isinstance(exc, TargetCustomerNotFoundError) else 403
         raise HTTPException(
             status_code=status_code,
             detail=str(exc),
@@ -160,9 +155,7 @@ def create_payment(
             idempotency_key=request.idempotency_key,
             gateway=gateway,
             target_customer_id=request.customer_id,
-            ip_address=(
-                http_request.client.host if http_request.client else None
-            ),
+            ip_address=(http_request.client.host if http_request.client else None),
         )
     except PaymentAuthorizationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -170,11 +163,7 @@ def create_payment(
         TargetCustomerNotFoundError,
         TargetCustomerUnavailableError,
     ) as exc:
-        status_code = (
-            404
-            if isinstance(exc, TargetCustomerNotFoundError)
-            else 403
-        )
+        status_code = 404 if isinstance(exc, TargetCustomerNotFoundError) else 403
         raise HTTPException(
             status_code=status_code,
             detail=str(exc),
@@ -255,9 +244,7 @@ def search_payments(
             actor=current_user,
             action="PAYMENT_SEARCH_UNAUTHORIZED",
             reason=str(exc),
-            ip_address=(
-                http_request.client.host if http_request.client else None
-            ),
+            ip_address=(http_request.client.host if http_request.client else None),
             details={
                 "reference": reference,
                 "biller_reference": biller_reference,
@@ -295,8 +282,6 @@ def read_payment(
             action="PAYMENT_DETAIL_UNAUTHORIZED",
             entity_id=payment_id,
             reason=str(exc),
-            ip_address=(
-                http_request.client.host if http_request.client else None
-            ),
+            ip_address=(http_request.client.host if http_request.client else None),
         )
         raise HTTPException(status_code=403, detail=str(exc)) from exc

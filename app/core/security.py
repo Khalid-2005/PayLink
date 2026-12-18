@@ -1,4 +1,3 @@
-
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -15,8 +14,7 @@ def _get_jwt_secret() -> str:
 
     if not secret or len(secret) < 32:
         raise RuntimeError(
-            "PAYLINK_JWT_SECRET must be configured "
-            "with at least 32 characters."
+            "PAYLINK_JWT_SECRET must be configured with at least 32 characters."
         )
 
     return secret
@@ -28,9 +26,7 @@ def create_access_token(user_id: UUID) -> str:
     payload = {
         "sub": str(user_id),
         "iat": now,
-        "exp": now + timedelta(
-            minutes=ACCESS_TOKEN_EXPIRE_MINUTES
-        ),
+        "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     }
 
     return jwt.encode(

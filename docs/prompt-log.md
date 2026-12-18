@@ -692,3 +692,24 @@ The most important lesson was that the developer must understand the generated s
 
 \*\*AI was used as an engineering assistant, while technical decisions, validation and responsibility for the committed work remained with Khaled.\*\*
 
+
+
+# Phase 2 — Additional AI-Assisted Work (session summaries)
+
+The following entries are reconstructed summaries of the actual Phase 2 review/implementation work, not verbatim chat transcripts. The team should add exact prompts and author names from its own records where required.
+
+| Date | Author | Stage | Tool / model | Prompt summary | Answer summary | Verdict and reason |
+|---|---|---|---|---|---|---|
+| 2026-12-18 | C | ElectroCo v2 review | ChatGPT | Review ElectroCo integration against the change request: field rename, integer piasters and signed requests; preserve core payment interfaces. | Proposed a versioned JSON wire contract, exact Decimal-to-piaster conversion and HMAC request signing at the adapter boundary. | Fixed/accepted for the mock contract; assignment does not specify literal field names or signature algorithm, so the selected contract is explicitly documented as project-defined. |
+| 2026-12-18 | C | TopUpNet callback | ChatGPT | Complete the asynchronous TopUpNet flow from accepted response through signed callback to payment outcome, including duplicate delivery. | Proposed callback POST, HMAC timestamp verification, durable callback receipt and reuse of payment outcome service. | Fixed; the earlier payload-only mock was rejected because it did not deliver the callback. In-memory duplicate detection was also rejected because it does not survive restart. |
+| 2026-12-18 | C | Callback idempotency | ChatGPT | Make duplicate TopUpNet callback delivery unable to capture or release funds twice. | Proposed a unique persisted callback ID and state guard around Unknown payments. | Accepted with review; callback receipts are durable and wallet/payment services remain the authority for ledger transitions. |
+| 2026-12-18 | C | Local deployment | ChatGPT | Add main-branch local deployment, post-deploy health check and rollback while retaining CI on every push. | Proposed a self-hosted runner-labelled deployment job with compose rebuild and previous-commit rollback. | Fixed; GitHub-hosted runners cannot deploy to a team laptop, so the job explicitly requires a registered `paylink-local` self-hosted runner. |
+| 2026-12-18 | C | Documentation review | ChatGPT | Close the Phase 2 documentation gaps without inventing team approvals, TDD history, benchmark numbers or demo evidence. | Proposed architecture quality analysis, pattern catalogue, deployment comparison, prompt summaries and timed demo script. | Accepted with limitations; historical evidence, team sign-off, actual benchmark and video must be supplied by the team, not fabricated. |
+
+## Five suggestions rejected or corrected
+
+1. **Rejected:** return the TopUpNet callback payload to the test/operator only. **Why:** this never exercises the PayLink callback receiver; the mock now POSTs to the configured callback URL.
+2. **Rejected:** keep callback duplicate IDs only in an in-memory dictionary. **Why:** a process restart would forget them; the receiver persists callback receipts under a unique database constraint.
+3. **Corrected:** assume an official ElectroCo v2 field/signature contract exists in the brief. **Why:** the brief only states renamed fields, piasters and request signing; this repository defines a clearly labelled mock contract rather than claiming vendor authenticity.
+4. **Rejected:** use floating-point multiplication for piaster conversion. **Why:** monetary precision requires `Decimal` and exact integer conversion.
+5. **Corrected:** deploy from a GitHub-hosted runner to the team's local Docker host. **Why:** hosted runners cannot reach a laptop by default; the deployment job uses an explicitly registered self-hosted runner.

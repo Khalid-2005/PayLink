@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -29,12 +28,8 @@ class ReconciliationReport(Base):
 
     matched_count: Mapped[int] = mapped_column(Integer, nullable=False)
     mismatched_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    matched_amount: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False
-    )
-    mismatched_amount: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False
-    )
+    matched_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    mismatched_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
 
     status: Mapped[ReconciliationReportStatus] = mapped_column(
         Enum(ReconciliationReportStatus, name="reconciliation_report_status"),

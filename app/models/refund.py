@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -39,9 +38,7 @@ class Refund(Base):
     requested_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("user_account.id"), nullable=False
     )
-    approved_by: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("user_account.id")
-    )
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
 
     idempotency_key: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False

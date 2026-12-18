@@ -1,8 +1,8 @@
-
-name: PayLink CI
+name: PayLink CI and Local Deployment
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -12,8 +12,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -28,35 +27,68 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-
     env:
       DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@localhost:5432/paylink
-      PAYLINK_OTP_SECRET: paylink-ci-otp-secret-for-testing
+      PAYLINK_OTP_SECRET: paylink-ci-otp-secret-for-testing-only
       PAYLINK_JWT_SECRET: paylink-ci-jwt-secret-for-testing-only-123456789
-
+      PAYLINK_ELECTROCO_SIGNING_SECRET: ci-electroco-v2-signing-secret
+      PAYLINK_TOPUPNET_CALLBACK_SECRET: ci-topupnet-callback-secret
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-          cache: "pip"
-
+          cache: pip
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
-      - name: Run Ruff lint
+      - name: Ruff
         run: ruff check .
-
-      - name: Run Pytest
-        run: python -m pytest
-
-      - name: Validate Docker Compose
+      - name: Migrations
+        run: python -m alembic upgrade heads
+      - name: Tests and domain coverage
+        run: python -m pytest --cov=app/services --cov-report=term-missing --cov-fail-under=70
+      - name: Compose validation
         run: docker compose config -q
-
-      - name: Build Docker image
+      - name: Build full stack images
         run: docker compose build
+
+  deploy-local:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-and-test
+    runs-on: [self-hosted, paylink-local]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Deploy full stack
+        shell: bash
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          docker compose up -d --build
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8000/health >/dev/null; then
+              echo "PayLink deployment healthy"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Deployment health check failed; rolling back"
+          if [ -n "$PREVIOUS_SHA" ] && [ "$PREVIOUS_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git checkout "$PREVIOUS_SHA"
+            docker compose up -d --build
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent http://localhost:8000/health >/dev/null; then
+                echo "Rollback healthy at $PREVIOUS_SHA"
+                exit 1
+              fi
+              sleep 5
+            done
+          fi
+          echo "Rollback failed or previous revision unavailable"
+          exit 1

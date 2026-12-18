@@ -1,4 +1,3 @@
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -141,22 +140,16 @@ def test_all_catalog_mutations_create_audit_records(
     assert field_update.status_code == 200
 
     # 7. Delete the input field.
-    field_delete = client.delete(
-        f"/api/v1/input-fields/{field_id}"
-    )
+    field_delete = client.delete(f"/api/v1/input-fields/{field_id}")
     assert field_delete.status_code == 204
 
     # 8. Deactivate the service.
-    service_deactivate = client.patch(
-        f"/api/v1/services/{service_id}/deactivate"
-    )
+    service_deactivate = client.patch(f"/api/v1/services/{service_id}/deactivate")
     assert service_deactivate.status_code == 200
     assert service_deactivate.json()["is_active"] is False
 
     # 9. Deactivate the biller.
-    biller_deactivate = client.patch(
-        f"/api/v1/billers/{biller_id}/deactivate"
-    )
+    biller_deactivate = client.patch(f"/api/v1/billers/{biller_id}/deactivate")
     assert biller_deactivate.status_code == 200
     assert biller_deactivate.json()["is_active"] is False
 
@@ -173,9 +166,7 @@ def test_all_catalog_mutations_create_audit_records(
     }
 
     with SessionLocal() as db:
-        audit_records = list(
-            db.scalars(select(AuditLog)).all()
-        )
+        audit_records = list(db.scalars(select(AuditLog)).all())
 
     assert len(audit_records) == 9
     assert {record.action for record in audit_records} == expected_actions
@@ -186,30 +177,19 @@ def test_all_catalog_mutations_create_audit_records(
         assert record.reason
         assert record.ip_address is not None
 
-    records_by_action = {
-        record.action: record
-        for record in audit_records
-    }
+    records_by_action = {record.action: record for record in audit_records}
 
     # Creation records contain the resulting entity state.
-    assert (
-        records_by_action["BILLER_CREATE"].before_state
-        == {}
-    )
-    assert (
-        records_by_action["BILLER_CREATE"].after_state["code"]
-        == "AUDIT_BILLER"
-    )
+    assert records_by_action["BILLER_CREATE"].before_state == {}
+    assert records_by_action["BILLER_CREATE"].after_state["code"] == "AUDIT_BILLER"
 
     assert (
-        records_by_action["BILLER_SERVICE_CREATE"]
-        .after_state["code"]
+        records_by_action["BILLER_SERVICE_CREATE"].after_state["code"]
         == "AUDIT_SERVICE"
     )
 
     assert (
-        records_by_action["SERVICE_INPUT_FIELD_CREATE"]
-        .after_state["field_key"]
+        records_by_action["SERVICE_INPUT_FIELD_CREATE"].after_state["field_key"]
         == "audit_meter_number"
     )
 
@@ -224,32 +204,17 @@ def test_all_catalog_mutations_create_audit_records(
 
     field_update_record = records_by_action["SERVICE_INPUT_FIELD_UPDATE"]
     assert field_update_record.before_state["label"] == "Audit Meter Number"
-    assert (
-        field_update_record.after_state["label"]
-        == "Updated Audit Meter Number"
-    )
+    assert field_update_record.after_state["label"] == "Updated Audit Meter Number"
 
     # Deactivation records show the active-state transition.
-    assert (
-        records_by_action["BILLER_DEACTIVATE"]
-        .before_state["is_active"]
-        is True
-    )
-    assert (
-        records_by_action["BILLER_DEACTIVATE"]
-        .after_state["is_active"]
-        is False
-    )
+    assert records_by_action["BILLER_DEACTIVATE"].before_state["is_active"] is True
+    assert records_by_action["BILLER_DEACTIVATE"].after_state["is_active"] is False
 
     assert (
-        records_by_action["BILLER_SERVICE_DEACTIVATE"]
-        .before_state["is_active"]
-        is True
+        records_by_action["BILLER_SERVICE_DEACTIVATE"].before_state["is_active"] is True
     )
     assert (
-        records_by_action["BILLER_SERVICE_DEACTIVATE"]
-        .after_state["is_active"]
-        is False
+        records_by_action["BILLER_SERVICE_DEACTIVATE"].after_state["is_active"] is False
     )
 
     # Deletion records preserve the deleted entity's previous state.
@@ -274,9 +239,7 @@ def test_failed_catalog_mutation_does_not_create_audit_record(
     assert first_response.status_code == 201
 
     with SessionLocal() as db:
-        initial_count = len(
-            db.scalars(select(AuditLog)).all()
-        )
+        initial_count = len(db.scalars(select(AuditLog)).all())
 
     duplicate_response = client.post(
         "/api/v1/billers",
@@ -289,12 +252,7 @@ def test_failed_catalog_mutation_does_not_create_audit_record(
     assert duplicate_response.status_code == 409
 
     with SessionLocal() as db:
-        final_records = list(
-            db.scalars(select(AuditLog)).all()
-        )
+        final_records = list(db.scalars(select(AuditLog)).all())
 
     assert len(final_records) == initial_count
-    assert sum(
-        record.action == "BILLER_CREATE"
-        for record in final_records
-    ) == 1
+    assert sum(record.action == "BILLER_CREATE" for record in final_records) == 1

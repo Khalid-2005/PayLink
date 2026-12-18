@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -30,9 +29,7 @@ def _get_authorized_actor(
     actor_user_id: UUID,
 ) -> UserAccount:
     actor = db.scalar(
-        select(UserAccount)
-        .where(UserAccount.id == actor_user_id)
-        .with_for_update()
+        select(UserAccount).where(UserAccount.id == actor_user_id).with_for_update()
     )
 
     if actor is None:
@@ -42,9 +39,7 @@ def _get_authorized_actor(
         raise UserPermissionError("Staff account is not active.")
 
     if actor.role not in (UserRole.ADMIN, UserRole.SUPPORT):
-        raise UserPermissionError(
-            "You do not have permission to manage user accounts."
-        )
+        raise UserPermissionError("You do not have permission to manage user accounts.")
 
     return actor
 
@@ -74,22 +69,17 @@ def block_user(
             raise UserNotFoundError("User account not found.")
 
         if target.role != UserRole.CUSTOMER:
-            raise UserManagementConflictError(
-                "Only customer accounts can be blocked."
-            )
+            raise UserManagementConflictError("Only customer accounts can be blocked.")
 
         if target.is_blocked:
-            raise UserManagementConflictError(
-                "This user is already blocked."
-            )
+            raise UserManagementConflictError("This user is already blocked.")
 
         now = datetime.now(timezone.utc)
 
         before_state = {
             "is_blocked": target.is_blocked,
             "blocked_until": (
-                target.blocked_until.isoformat()
-                if target.blocked_until else None
+                target.blocked_until.isoformat() if target.blocked_until else None
             ),
             "block_reason": target.block_reason,
         }
@@ -163,20 +153,15 @@ def unblock_user(
         if blocked_until is not None and blocked_until.tzinfo is None:
             blocked_until = blocked_until.replace(tzinfo=timezone.utc)
 
-        has_active_temp_block = (
-            blocked_until is not None and blocked_until > now
-        )
+        has_active_temp_block = blocked_until is not None and blocked_until > now
 
         if not target.is_blocked and not has_active_temp_block:
-            raise UserManagementConflictError(
-                "This user is not currently blocked."
-            )
+            raise UserManagementConflictError("This user is not currently blocked.")
 
         before_state = {
             "is_blocked": target.is_blocked,
             "blocked_until": (
-                target.blocked_until.isoformat()
-                if target.blocked_until else None
+                target.blocked_until.isoformat() if target.blocked_until else None
             ),
             "block_reason": target.block_reason,
         }

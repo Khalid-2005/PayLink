@@ -99,6 +99,7 @@ def client(db, sender, monkeypatch):
     finally:
         app.dependency_overrides.clear()
 
+
 def test_register_creates_inactive_customer(
     db,
     sender,
@@ -113,9 +114,7 @@ def test_register_creates_inactive_customer(
     assert user.verification_level.value == "BASIC"
 
     credential = db.scalar(
-        select(UserCredential).where(
-            UserCredential.user_id == user.id
-        )
+        select(UserCredential).where(UserCredential.user_id == user.id)
     )
 
     assert credential is not None
@@ -126,9 +125,7 @@ def test_register_creates_inactive_customer(
     )
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
     assert verification is not None
@@ -171,9 +168,7 @@ def test_verify_otp_activates_account(
     assert verified_user.is_active is True
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
     assert verification.verified_at is not None
@@ -190,9 +185,7 @@ def test_wrong_otp_increments_attempts(
         verify_user_otp(db, user.id, "000000")
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
     assert verification.attempts == 1
@@ -211,9 +204,7 @@ def test_fifth_wrong_attempt_blocks_verification(
             verify_user_otp(db, user.id, "000000")
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
     assert verification.attempts == 5
@@ -234,14 +225,10 @@ def test_expired_otp_is_rejected(
     user = register_user(db, registration_request, sender)
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
-    verification.expires_at = (
-        datetime.now(timezone.utc) - timedelta(minutes=1)
-    )
+    verification.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     db.commit()
 
     with pytest.raises(InvalidOtpError):
@@ -271,9 +258,7 @@ def test_resend_replaces_previous_otp(
     assert old_code != new_code
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user.id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user.id)
     )
 
     assert verification.resend_count == 1
@@ -300,19 +285,17 @@ def test_verified_otp_cannot_be_reused(
     with pytest.raises(InvalidOtpError):
         verify_user_otp(db, user.id, code)
 
+
 def make_resend_available(db, user_id):
     user_id = UUID(str(user_id))
 
     verification = db.scalar(
-        select(OtpVerification).where(
-            OtpVerification.user_id == user_id
-        )
+        select(OtpVerification).where(OtpVerification.user_id == user_id)
     )
 
-    verification.last_sent_at = (
-        datetime.now(timezone.utc) - timedelta(seconds=61)
-    )
+    verification.last_sent_at = datetime.now(timezone.utc) - timedelta(seconds=61)
     db.commit()
+
 
 def test_resend_cooldown_is_enforced(
     db,
@@ -339,9 +322,7 @@ def test_resend_limit_is_three(
         resend_user_otp(db, user.id, sender)
 
         verification = db.scalar(
-            select(OtpVerification).where(
-                OtpVerification.user_id == user.id
-            )
+            select(OtpVerification).where(OtpVerification.user_id == user.id)
         )
 
         assert verification.resend_count == expected_count

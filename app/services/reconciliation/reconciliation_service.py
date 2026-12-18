@@ -3,11 +3,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import TextIO
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.biller_service import BillerService
-from app.models.payment import Payment
+from app.models.payment import Payment, PaymentStatus
 from app.models.reconciliation_discrepancy import (
     DiscrepancyType,
     ReconciliationDiscrepancy,
@@ -98,7 +98,14 @@ class ReconciliationService:
         )
         settlement_end = settlement_start + timedelta(days=1)
 
-        # Only include payments completed during this settlement period.
+        # Completed payments use completed_at.
+        # Failed payments use completed_at when available, otherwise created_at.
+        # This supports both legacy failed records and newly failed payments.
+        failed_payment_date = func.coalesce(
+            Payment.completed_at,
+            Payment.created_at,
+        )
+
         payments = db.scalars(
             select(Payment)
             .join(
@@ -107,8 +114,18 @@ class ReconciliationService:
             )
             .where(
                 BillerService.biller_id == biller_id,
-                Payment.completed_at >= settlement_start,
-                Payment.completed_at < settlement_end,
+                or_(
+                    and_(
+                        Payment.status == PaymentStatus.COMPLETED,
+                        Payment.completed_at >= settlement_start,
+                        Payment.completed_at < settlement_end,
+                    ),
+                    and_(
+                        Payment.status == PaymentStatus.FAILED,
+                        failed_payment_date >= settlement_start,
+                        failed_payment_date < settlement_end,
+                    ),
+                ),
             )
         ).all()
 
@@ -208,7 +225,7 @@ class ReconciliationService:
                         duplicate_payment,
                         row,
                         DiscrepancyType.DUPLICATE,
-                        ("Multiple PayLink payments share the same biller reference"),
+                        "Multiple PayLink payments share the same biller reference",
                     )
 
                 continue
@@ -227,7 +244,7 @@ class ReconciliationService:
                     payment,
                     row,
                     DiscrepancyType.AMOUNT_MISMATCH,
-                    ("Settlement amount differs from PayLink payment amount"),
+                    "Settlement amount differs from PayLink payment amount",
                 )
 
             if not status_matches:
@@ -235,7 +252,7 @@ class ReconciliationService:
                     payment,
                     row,
                     DiscrepancyType.STATUS_MISMATCH,
-                    ("Settlement status differs from PayLink payment status"),
+                    "Settlement status differs from PayLink payment status",
                 )
 
             if amount_matches and status_matches:
@@ -251,7 +268,7 @@ class ReconciliationService:
                     payment,
                     None,
                     DiscrepancyType.MISSING_IN_BILLER,
-                    ("PayLink payment is absent from the settlement file"),
+                    "PayLink payment is absent from the settlement file",
                 )
 
         # Detect duplicate references inside the settlement CSV.

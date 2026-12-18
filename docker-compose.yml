@@ -1,34 +1,4 @@
-
 services:
-  api:
-    build: .
-    container_name: paylink-api
-    ports:
-      - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
-      PAYLINK_OTP_SECRET: paylink-school-project-development-secret-123456
-      PAYLINK_JWT_SECRET: paylink-school-project-jwt-development-secret-123456789
-      PAYLINK_ENABLE_REQUERY_WORKER: "true"
-      PAYLINK_AQUACO_BASE_URL: http://aquaco-mock:9002
-    depends_on:
-      db:
-        condition: service_healthy
-
-  aquaco-mock:
-    build: .
-    container_name: paylink-aquaco-mock
-    command: ["uvicorn", "mocks.aquaco.app:app", "--host", "0.0.0.0", "--port", "9002"]
-    ports:
-      - "9002:9002"
-    environment:
-      AQUACO_MOCK_DELAY_SECONDS: "0.5"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   db:
     image: postgres:16
     container_name: paylink-db
@@ -43,6 +13,176 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  aquaco-mock:
+    build: .
+    container_name: paylink-aquaco-mock
+    command: ["uvicorn", "mocks.aquaco.app:app", "--host", "0.0.0.0", "--port", "9002"]
+    ports:
+      - "9002:9002"
+    environment:
+      AQUACO_MOCK_DELAY_SECONDS: "0.5"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  electroco-v2-mock:
+    build: .
+    container_name: paylink-electroco-v2-mock
+    command: ["uvicorn", "mocks.electroco_v2:app", "--host", "0.0.0.0", "--port", "9001"]
+    environment:
+      ELECTROCO_V2_SIGNING_SECRET: ${PAYLINK_ELECTROCO_SIGNING_SECRET:-local-electroco-v2-secret-change-me}
+    ports:
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9001/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  topupnet-mock:
+    build: .
+    container_name: paylink-topupnet-mock
+    command: ["uvicorn", "mocks.topupnet.app:app", "--host", "0.0.0.0", "--port", "9003"]
+    environment:
+      TOPUPNET_CALLBACK_URL: http://api:8000/api/v1/callbacks/topupnet
+      TOPUPNET_CALLBACK_SECRET: ${PAYLINK_TOPUPNET_CALLBACK_SECRET:-local-topupnet-callback-secret-change-me}
+    ports:
+      - "9003:9003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9003/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: paylink-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: paylink_dev
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    container_name: paylink-migrate
+    command: ["python", "-m", "alembic", "-c", "/app/alembic.ini", "upgrade", "heads"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    container_name: paylink-api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      PAYLINK_OTP_SECRET: ${PAYLINK_OTP_SECRET:-paylink-local-otp-secret-change-before-deployment}
+      PAYLINK_JWT_SECRET: ${PAYLINK_JWT_SECRET:-paylink-local-jwt-secret-change-before-deployment-123456}
+      PAYLINK_ENABLE_REQUERY_WORKER: "true"
+      PAYLINK_AQUACO_BASE_URL: http://aquaco-mock:9002
+      PAYLINK_ELECTROCO_BASE_URL: http://electroco-v2-mock:9001
+      PAYLINK_ELECTROCO_SIGNING_SECRET: ${PAYLINK_ELECTROCO_SIGNING_SECRET:-local-electroco-v2-secret-change-me}
+      PAYLINK_TOPUPNET_BASE_URL: http://topupnet-mock:9003
+      PAYLINK_TOPUPNET_CALLBACK_SECRET: ${PAYLINK_TOPUPNET_CALLBACK_SECRET:-local-topupnet-callback-secret-change-me}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      aquaco-mock:
+        condition: service_healthy
+      electroco-v2-mock:
+        condition: service_healthy
+      topupnet-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  outbox-publisher:
+    build: .
+    container_name: paylink-outbox-publisher
+    command: ["python", "-m", "app.workers.outbox_publisher_worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      RABBITMQ_URL: amqp://paylink:paylink_dev@rabbitmq:5672/%2F
+      OUTBOX_POLL_SECONDS: "2"
+      OUTBOX_BATCH_SIZE: "50"
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification-consumer:
+    build: .
+    container_name: paylink-notification-consumer
+    command: ["python", "-m", "app.workers.notification_event_consumer"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      RABBITMQ_URL: amqp://paylink:paylink_dev@rabbitmq:5672/%2F
+      NOTIFICATION_LOCALE: en
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification-retry:
+    build: .
+    container_name: paylink-notification-retry
+    command: ["python", "-m", "app.workers.notification_retry_worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      NOTIFICATION_RETRY_POLL_SECONDS: "10"
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  reconciliation-consumer:
+    build: .
+    container_name: paylink-reconciliation-consumer
+    command: ["python", "-m", "app.workers.reconciliation_event_consumer"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://paylink:paylink_dev@db:5432/paylink
+      RABBITMQ_URL: amqp://paylink:paylink_dev@rabbitmq:5672/%2F
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:
+  rabbitmq_data:

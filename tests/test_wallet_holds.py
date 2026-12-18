@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -340,17 +339,11 @@ def test_create_hold_reserves_available_funds(hold_test_environment):
     assert Decimal(data["available_balance"]) == Decimal("25.00")
 
     with SessionLocal() as db:
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment_id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         payment = db.get(Payment, payment_id)
 
         entries = db.scalars(
-            select(LedgerEntry).where(
-                LedgerEntry.hold_id == hold.id
-            )
+            select(LedgerEntry).where(LedgerEntry.hold_id == hold.id)
         ).all()
 
         assert hold.status == HoldStatus.ACTIVE
@@ -382,15 +375,12 @@ def test_duplicate_hold_creation_does_not_create_another_hold(
 
     with SessionLocal() as db:
         holds = db.scalars(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment_id
-            )
+            select(WalletHold).where(WalletHold.payment_id == payment_id)
         ).all()
 
         entries = db.scalars(
             select(LedgerEntry).where(
-                LedgerEntry.idempotency_key
-                == f"wallet-hold:{payment_id}:create"
+                LedgerEntry.idempotency_key == f"wallet-hold:{payment_id}:create"
             )
         ).all()
 
@@ -413,17 +403,11 @@ def test_hold_rejects_insufficient_available_funds(
         create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
     with SessionLocal() as db:
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment_id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         payment = db.get(Payment, payment_id)
 
         hold_entries = db.scalars(
-            select(LedgerEntry).where(
-                LedgerEntry.entry_type == LedgerEntryType.HOLD
-            )
+            select(LedgerEntry).where(LedgerEntry.entry_type == LedgerEntryType.HOLD)
         ).all()
 
         assert hold is None
@@ -446,11 +430,7 @@ def test_frozen_wallet_cannot_create_hold(hold_test_environment):
         create_hold(SessionLocal, wallet_id, payment_id, user_id)
 
     with SessionLocal() as db:
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment_id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         assert hold is None
         assert_wallet_audit_reconciliation(db, wallet_id)
 

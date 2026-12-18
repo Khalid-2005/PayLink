@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import date, datetime, timezone
@@ -57,24 +56,16 @@ class LimitRule(Base):
     single_payment_limit: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False
     )
-    daily_amount_limit: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    daily_txn_limit: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
-    )
+    daily_amount_limit: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    daily_txn_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     effective_from: Mapped[date] = mapped_column(
         Date, nullable=False, default=_today_in_egypt
     )
     effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
 
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
-    )
-    updated_by: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("user_account.id")
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -254,9 +253,7 @@ def payment_env(monkeypatch):
             add_wallet_funds(db, wallet_id, amount)
 
     with TestClient(app) as client:
-        client.headers.update(
-            {"Authorization": f"Bearer {customer_token}"}
-        )
+        client.headers.update({"Authorization": f"Bearer {customer_token}"})
 
         yield SimpleNamespace(
             client=client,
@@ -271,18 +268,10 @@ def payment_env(monkeypatch):
             biller_id=biller_id,
             service_id=service_id,
             field_id=field_id,
-            customer_headers={
-                "Authorization": f"Bearer {customer_token}"
-            },
-            other_headers={
-                "Authorization": f"Bearer {other_token}"
-            },
-            staff_headers={
-                "Authorization": f"Bearer {staff_token}"
-            },
-            agent_headers={
-                "Authorization": f"Bearer {agent_token}"
-            },
+            customer_headers={"Authorization": f"Bearer {customer_token}"},
+            other_headers={"Authorization": f"Bearer {other_token}"},
+            staff_headers={"Authorization": f"Bearer {staff_token}"},
+            agent_headers={"Authorization": f"Bearer {agent_token}"},
             fund=fund,
         )
 
