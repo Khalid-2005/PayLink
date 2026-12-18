@@ -1,8 +1,10 @@
 
 from collections.abc import Callable
 
+from app.integrations.billers.aquaco import AquaCoAdapter
 from app.integrations.billers.base import BillerAdapter
 from app.integrations.billers.config import (
+    get_aquaco_base_url,
     get_biller_timeout,
     get_electroco_base_url,
 )
@@ -27,6 +29,7 @@ class BillerGateway:
     ) -> None:
         self._factories = adapter_factories or {
             "ELECTROCO": self._build_electroco,
+            "AQUACO": self._build_aquaco,
         }
         self._adapters: dict[str, BillerAdapter] = {}
 
@@ -34,6 +37,13 @@ class BillerGateway:
     def _build_electroco() -> BillerAdapter:
         return ElectroCoAdapter(
             base_url=get_electroco_base_url(),
+            timeout=get_biller_timeout(),
+        )
+
+    @staticmethod
+    def _build_aquaco() -> BillerAdapter:
+        return AquaCoAdapter(
+            base_url=get_aquaco_base_url(),
             timeout=get_biller_timeout(),
         )
 

@@ -10,9 +10,24 @@ services:
       PAYLINK_OTP_SECRET: paylink-school-project-development-secret-123456
       PAYLINK_JWT_SECRET: paylink-school-project-jwt-development-secret-123456789
       PAYLINK_ENABLE_REQUERY_WORKER: "true"
+      PAYLINK_AQUACO_BASE_URL: http://aquaco-mock:9002
     depends_on:
       db:
         condition: service_healthy
+
+  aquaco-mock:
+    build: .
+    container_name: paylink-aquaco-mock
+    command: ["uvicorn", "mocks.aquaco.app:app", "--host", "0.0.0.0", "--port", "9002"]
+    ports:
+      - "9002:9002"
+    environment:
+      AQUACO_MOCK_DELAY_SECONDS: "0.5"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   db:
     image: postgres:16

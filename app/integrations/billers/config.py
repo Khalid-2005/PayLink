@@ -2,6 +2,7 @@
 import os
 
 DEFAULT_ELECTROCO_BASE_URL = "http://localhost:9001"
+DEFAULT_AQUACO_BASE_URL = "http://localhost:9002"
 DEFAULT_BILLER_TIMEOUT_SECONDS = 10.0
 DEFAULT_INQUIRY_TTL_MINUTES = 10
 
@@ -10,6 +11,13 @@ def get_electroco_base_url() -> str:
     return os.getenv(
         "PAYLINK_ELECTROCO_BASE_URL",
         DEFAULT_ELECTROCO_BASE_URL,
+    )
+
+
+def get_aquaco_base_url() -> str:
+    return os.getenv(
+        "PAYLINK_AQUACO_BASE_URL",
+        DEFAULT_AQUACO_BASE_URL,
     )
 
 
