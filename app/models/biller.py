@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -25,9 +24,7 @@ class Biller(Base):
     category: Mapped[BillerCategory] = mapped_column(
         Enum(BillerCategory, name="biller_category"), nullable=False
     )
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     settlement_account_ref: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

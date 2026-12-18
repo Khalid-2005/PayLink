@@ -1,4 +1,3 @@
-
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -28,15 +27,9 @@ def _add_fee_rule(env, fee_type=FeeType.FIXED, fixed="2.50"):
             fee_type=fee_type,
             fixed_amount=Decimal(fixed) if fixed else None,
             percentage_rate=(
-                Decimal("0.0150")
-                if fee_type == FeeType.PERCENTAGE
-                else None
+                Decimal("0.0150") if fee_type == FeeType.PERCENTAGE else None
             ),
-            min_fee=(
-                Decimal("1.00")
-                if fee_type == FeeType.PERCENTAGE
-                else None
-            ),
+            min_fee=(Decimal("1.00") if fee_type == FeeType.PERCENTAGE else None),
             effective_from=date.today() - timedelta(days=1),
             is_active=True,
         )
@@ -54,9 +47,7 @@ def _inquiry(env, input_values=None, service_id=None):
             customer=customer,
             service_id=service_id or env.service_id,
             input_values=(
-                input_values
-                if input_values is not None
-                else {"meter_number": "M-100"}
+                input_values if input_values is not None else {"meter_number": "M-100"}
             ),
             gateway=env.gateway,
         )
@@ -75,9 +66,7 @@ def test_inquiry_success_calculates_fee_and_total(payment_env):
 
     with payment_env.SessionLocal() as db:
         inquiry = db.scalar(
-            select(BillInquiry).where(
-                BillInquiry.reference == result["reference"]
-            )
+            select(BillInquiry).where(BillInquiry.reference == result["reference"])
         )
         assert inquiry is not None
         assert inquiry.status.value == "ACTIVE"

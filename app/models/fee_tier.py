@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -16,15 +15,7 @@ class FeeTier(Base):
         ForeignKey("fee_rule.id"), nullable=False
     )
 
-    from_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    to_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    fee_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    percentage_rate: Mapped[Decimal] = mapped_column(
-        Numeric(6, 4), nullable=False
-    )
+    from_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    to_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fee_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    percentage_rate: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)

@@ -1,4 +1,3 @@
-
 import os
 
 DEFAULT_ELECTROCO_BASE_URL = "http://localhost:9001"
@@ -30,14 +29,10 @@ def get_biller_timeout() -> float:
     try:
         timeout = float(value)
     except ValueError as exc:
-        raise RuntimeError(
-            "PAYLINK_BILLER_TIMEOUT_SECONDS must be a number."
-        ) from exc
+        raise RuntimeError("PAYLINK_BILLER_TIMEOUT_SECONDS must be a number.") from exc
 
     if timeout <= 0:
-        raise RuntimeError(
-            "PAYLINK_BILLER_TIMEOUT_SECONDS must be greater than zero."
-        )
+        raise RuntimeError("PAYLINK_BILLER_TIMEOUT_SECONDS must be greater than zero.")
 
     return timeout
 
@@ -51,13 +46,9 @@ def get_inquiry_ttl_minutes() -> int:
     try:
         minutes = int(value)
     except ValueError as exc:
-        raise RuntimeError(
-            "PAYLINK_INQUIRY_TTL_MINUTES must be an integer."
-        ) from exc
+        raise RuntimeError("PAYLINK_INQUIRY_TTL_MINUTES must be an integer.") from exc
 
     if minutes <= 0:
-        raise RuntimeError(
-            "PAYLINK_INQUIRY_TTL_MINUTES must be greater than zero."
-        )
+        raise RuntimeError("PAYLINK_INQUIRY_TTL_MINUTES must be greater than zero.")
 
     return minutes

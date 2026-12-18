@@ -1,4 +1,3 @@
-
 from decimal import Decimal
 from uuid import UUID
 
@@ -46,9 +45,7 @@ class BillerServiceCreate(BaseModel):
     @model_validator(mode="after")
     def validate_amount_range(self):
         if self.min_amount > self.max_amount:
-            raise ValueError(
-                "Minimum amount cannot exceed maximum amount"
-            )
+            raise ValueError("Minimum amount cannot exceed maximum amount")
         return self
 
 

@@ -1,10 +1,10 @@
-
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.outbox_event import OutboxEvent
 from app.models.payment import Payment, PaymentStatus
 from app.models.payment_status_history import PaymentStatusHistory
 
@@ -108,6 +108,35 @@ def transition_payment(
     db.add(history)
     db.flush()
 
+    if from_status != to_status and to_status in {
+        PaymentStatus.COMPLETED,
+        PaymentStatus.FAILED,
+    }:
+        event_status = to_status.value.lower()
+        db.add(
+            OutboxEvent(
+                event_key=f"payment:{payment.id}:{event_status}",
+                event_type=f"payment.{event_status}",
+                aggregate_type="payment",
+                aggregate_id=payment.id,
+                payload={
+                    "event_version": 1,
+                    "payment_id": str(payment.id),
+                    "payment_reference": payment.reference,
+                    "customer_id": str(payment.customer_id),
+                    "agent_id": str(payment.agent_id) if payment.agent_id else None,
+                    "status": to_status.value,
+                    "amount": str(payment.amount),
+                    "fee_amount": str(payment.fee_amount),
+                    "commission_amount": str(payment.commission_amount),
+                    "failure_code": payment.failure_code,
+                    "failure_reason": payment.failure_reason,
+                    "occurred_at": utcnow().isoformat(),
+                },
+            )
+        )
+        db.flush()
+
     return history
 
 
@@ -121,9 +150,7 @@ def claim_payment_for_biller(
     Only the caller that wins this transition may call the biller.
     """
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == payment_id).with_for_update()
     )
 
     if payment is None:
@@ -160,9 +187,7 @@ def mark_payment_unknown(
     actor_role: str | None = None,
 ) -> Payment:
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == payment_id).with_for_update()
     )
 
     if payment is None:
@@ -181,14 +206,10 @@ def mark_payment_unknown(
     payment.failure_reason = reason
     payment.unknown_at = current
     payment.retry_count = 0
-    payment.next_retry_at = current + timedelta(
-        minutes=RETRY_SCHEDULE_MINUTES[0]
-    )
+    payment.next_retry_at = current + timedelta(minutes=RETRY_SCHEDULE_MINUTES[0])
 
     if actor_role is None:
-        resolved_actor_role = (
-            "AGENT" if payment.agent_id is not None else "CUSTOMER"
-        )
+        resolved_actor_role = "AGENT" if payment.agent_id is not None else "CUSTOMER"
         resolved_actor_user_id = (
             actor_user_id
             if actor_user_id is not None
@@ -219,6 +240,4 @@ def next_retry_time(payment: Payment) -> datetime | None:
         return None
 
     base = payment.unknown_at or payment.updated_at
-    return base + timedelta(
-        minutes=RETRY_SCHEDULE_MINUTES[payment.retry_count]
-    )
+    return base + timedelta(minutes=RETRY_SCHEDULE_MINUTES[payment.retry_count])

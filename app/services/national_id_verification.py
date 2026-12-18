@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from sqlalchemy import select
@@ -47,9 +46,7 @@ def verify_customer_national_id(
 
     try:
         user = db.scalar(
-            select(UserAccount)
-            .where(UserAccount.id == user_id)
-            .with_for_update()
+            select(UserAccount).where(UserAccount.id == user_id).with_for_update()
         )
 
         if user is None:

@@ -1,4 +1,3 @@
-
 import hashlib
 import hmac
 import logging
@@ -171,9 +170,7 @@ def register_user(
 
         credential = UserCredential(
             user_id=user.id,
-            password_hash=password_hasher.hash(
-                request.password.get_secret_value()
-            ),
+            password_hash=password_hasher.hash(request.password.get_secret_value()),
         )
         db.add(credential)
 
@@ -203,9 +200,7 @@ def verify_user_otp(
 
     try:
         user = db.scalar(
-            select(UserAccount)
-            .where(UserAccount.id == user_id)
-            .with_for_update()
+            select(UserAccount).where(UserAccount.id == user_id).with_for_update()
         )
 
         if user is None:
@@ -269,15 +264,11 @@ def resend_user_otp(
 
     try:
         user = db.scalar(
-            select(UserAccount)
-            .where(UserAccount.id == user_id)
-            .with_for_update()
+            select(UserAccount).where(UserAccount.id == user_id).with_for_update()
         )
 
         if user is None or user.is_active:
-            raise InvalidOtpError(
-                "Unable to resend verification code."
-            )
+            raise InvalidOtpError("Unable to resend verification code.")
 
         verification = db.scalar(
             select(OtpVerification)
@@ -286,14 +277,10 @@ def resend_user_otp(
         )
 
         if verification is None or verification.verified_at is not None:
-            raise InvalidOtpError(
-                "Unable to resend verification code."
-            )
+            raise InvalidOtpError("Unable to resend verification code.")
 
         if verification.resend_count >= OTP_MAX_RESENDS:
-            raise OtpResendLimitError(
-                "Maximum OTP resend limit reached."
-            )
+            raise OtpResendLimitError("Maximum OTP resend limit reached.")
 
         last_sent_at = verification.last_sent_at
         if last_sent_at.tzinfo is None:
@@ -319,6 +306,7 @@ def resend_user_otp(
         db.rollback()
         raise
 
+
 class InvalidCredentialsError(AuthError):
     """Raised when login credentials are invalid."""
 
@@ -331,18 +319,14 @@ def login_user(
     normalized_phone = phone_number.strip()
 
     user = db.scalar(
-        select(UserAccount).where(
-            UserAccount.phone_number == normalized_phone
-        )
+        select(UserAccount).where(UserAccount.phone_number == normalized_phone)
     )
 
     if user is None:
         raise InvalidCredentialsError("Invalid phone number or password.")
 
     credential = db.scalar(
-        select(UserCredential).where(
-            UserCredential.user_id == user.id
-        )
+        select(UserCredential).where(UserCredential.user_id == user.id)
     )
 
     if credential is None:
@@ -354,9 +338,7 @@ def login_user(
             password,
         )
     except (VerifyMismatchError, VerificationError):
-        raise InvalidCredentialsError(
-            "Invalid phone number or password."
-        )
+        raise InvalidCredentialsError("Invalid phone number or password.")
 
     if not user.is_active:
         raise InvalidCredentialsError(
@@ -364,8 +346,6 @@ def login_user(
         )
 
     if user.is_blocked:
-        raise InvalidCredentialsError(
-            "This account is blocked."
-        )
+        raise InvalidCredentialsError("This account is blocked.")
 
     return create_access_token(user.id)

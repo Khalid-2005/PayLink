@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -210,11 +209,7 @@ def recover_stale_sent_to_biller(
     Move SentToBiller payments that never received a biller response
     and are past the biller timeout to Unknown.
     """
-    timeout = (
-        timeout_seconds
-        if timeout_seconds is not None
-        else get_biller_timeout()
-    )
+    timeout = timeout_seconds if timeout_seconds is not None else get_biller_timeout()
     cutoff = _normalize_utc(now) - timedelta(seconds=timeout)
 
     candidates = db.scalars(
@@ -238,10 +233,7 @@ def recover_stale_sent_to_biller(
         mark_payment_unknown(
             db,
             payment.id,
-            (
-                "No response was received from the biller within "
-                f"{timeout:g} seconds."
-            ),
+            (f"No response was received from the biller within {timeout:g} seconds."),
             now=_normalize_utc(now),
             actor_user_id=None,
             actor_role="SYSTEM",
@@ -259,9 +251,7 @@ def apply_reconciliation_outcome(
     evidence: str = "",
 ) -> Payment:
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == payment_id).with_for_update()
     )
 
     if payment is None:
@@ -270,11 +260,7 @@ def apply_reconciliation_outcome(
     if payment.status != PaymentStatus.UNKNOWN:
         return payment
 
-    hold = db.scalar(
-        select(WalletHold).where(
-            WalletHold.payment_id == payment.id
-        )
-    )
+    hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
 
     if hold is None:
         raise LookupError("Wallet hold not found for this payment.")
@@ -298,8 +284,7 @@ def apply_reconciliation_outcome(
             failure_code="RECONCILIATION_NOT_RECEIVED",
             failure_reason=(
                 evidence
-                or "Reconciliation confirmed the biller did not receive "
-                "the payment."
+                or "Reconciliation confirmed the biller did not receive the payment."
             ),
         )
 

@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -32,9 +31,7 @@ class BillInquiry(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    reference: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False
-    )
+    reference: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("user_account.id"), nullable=False, index=True
@@ -48,22 +45,14 @@ class BillInquiry(Base):
 
     input_values: Mapped[dict] = mapped_column(JSON, nullable=False)
 
-    bill_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    fee_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    total_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
+    bill_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fee_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     promotion_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("promotion.id"), nullable=True
     )
-    biller_reference: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
+    biller_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     status: Mapped[BillInquiryStatus] = mapped_column(
         Enum(BillInquiryStatus, name="bill_inquiry_status"),

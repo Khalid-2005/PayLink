@@ -120,9 +120,7 @@ def _get_or_create_agent_wallet(
     agent_id: uuid.UUID,
 ) -> Wallet:
     wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.user_id == agent_id)
-        .with_for_update()
+        select(Wallet).where(Wallet.user_id == agent_id).with_for_update()
     )
 
     if wallet is not None:
@@ -141,9 +139,7 @@ def _get_or_create_agent_wallet(
             db.flush()
     except IntegrityError:
         wallet = db.scalar(
-            select(Wallet)
-            .where(Wallet.user_id == agent_id)
-            .with_for_update()
+            select(Wallet).where(Wallet.user_id == agent_id).with_for_update()
         )
         if wallet is None:
             raise
@@ -169,9 +165,7 @@ def credit_agent_commission(
     idempotency_key = f"payment:{payment.id}:commission"
 
     existing = db.scalar(
-        select(LedgerEntry).where(
-            LedgerEntry.idempotency_key == idempotency_key
-        )
+        select(LedgerEntry).where(LedgerEntry.idempotency_key == idempotency_key)
     )
 
     if existing is not None:
@@ -216,8 +210,7 @@ def credit_agent_commission(
         action="AGENT_COMMISSION",
         entry=entry,
         reason=(
-            "Agent commission credited for completed payment "
-            f"{payment.reference}."
+            f"Agent commission credited for completed payment {payment.reference}."
         ),
         before_state={
             "wallet_id": str(agent_wallet.id),

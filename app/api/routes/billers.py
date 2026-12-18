@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import (
@@ -51,9 +50,7 @@ def _audit_context(
     return {
         "actor_user_id": actor.id,
         "actor_role": actor.role.value,
-        "ip_address": (
-            http_request.client.host if http_request.client else None
-        ),
+        "ip_address": (http_request.client.host if http_request.client else None),
     }
 
 

@@ -59,7 +59,17 @@ class NotificationService:
         context: dict[str, object],
         payment_id: UUID | None = None,
         recipient: str | None = None,
+        source_event_key: str | None = None,
     ) -> NotificationLog:
+        if source_event_key is not None:
+            existing = db.scalar(
+                select(NotificationLog).where(
+                    NotificationLog.source_event_key == source_event_key
+                )
+            )
+            if existing is not None:
+                return existing
+
         user = db.get(UserAccount, user_id)
         if user is None:
             raise LookupError(f"Notification user {user_id} was not found")
@@ -92,6 +102,7 @@ class NotificationService:
             recipient=destination,
             status=NotificationStatus.PENDING,
             retry_count=0,
+            source_event_key=source_event_key,
         )
         db.add(log)
         db.flush()

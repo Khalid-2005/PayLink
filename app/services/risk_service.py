@@ -257,9 +257,7 @@ def check_payment(
     )
 
     effective_date = (
-        current_now.astimezone(EGYPT_TZ).date()
-        if now is not None
-        else None
+        current_now.astimezone(EGYPT_TZ).date() if now is not None else None
     )
     min_single, max_single, daily_limit = _resolve_limits(
         db,
@@ -405,9 +403,7 @@ def list_limit_rules(
     if service_id is not None:
         statement = statement.where(LimitRule.service_id == service_id)
     if verification_level is not None:
-        statement = statement.where(
-            LimitRule.verification_level == verification_level
-        )
+        statement = statement.where(LimitRule.verification_level == verification_level)
     if not include_inactive:
         statement = statement.where(LimitRule.is_active.is_(True))
 
@@ -529,21 +525,13 @@ def update_limit_rule(
         if "verification_level" in payload
         else rule.verification_level
     )
-    merged_min_single = payload.get(
-        "min_single_payment", rule.min_single_payment
-    )
-    merged_single_limit = payload.get(
-        "single_payment_limit", rule.single_payment_limit
-    )
-    merged_daily_amount = payload.get(
-        "daily_amount_limit", rule.daily_amount_limit
-    )
+    merged_min_single = payload.get("min_single_payment", rule.min_single_payment)
+    merged_single_limit = payload.get("single_payment_limit", rule.single_payment_limit)
+    merged_daily_amount = payload.get("daily_amount_limit", rule.daily_amount_limit)
     merged_daily_txn = payload.get("daily_txn_limit", rule.daily_txn_limit)
     merged_effective_from = payload.get("effective_from", rule.effective_from)
     merged_effective_to = (
-        payload["effective_to"]
-        if "effective_to" in payload
-        else rule.effective_to
+        payload["effective_to"] if "effective_to" in payload else rule.effective_to
     )
     merged_is_active = payload.get("is_active", rule.is_active)
 

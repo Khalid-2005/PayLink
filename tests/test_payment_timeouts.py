@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -79,9 +78,7 @@ def test_requery_confirms_completed(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         charges = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.reference_id == payment_id,
@@ -119,9 +116,7 @@ def test_requery_confirms_failed_and_refunds(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         balance = wallet_service.get_wallet_balance(
             db,
             payment_env.wallet_id,
@@ -138,9 +133,7 @@ def test_requery_confirms_failed_and_refunds(payment_env):
 def test_requery_schedule_1_5_15_then_stops(payment_env):
     payment_id, unknown_at = _unknown_payment(payment_env)
     payment_env.adapter.pay_error = None
-    payment_env.adapter.status_result = BillerStatusResult(
-        outcome="PENDING"
-    )
+    payment_env.adapter.status_result = BillerStatusResult(outcome="PENDING")
 
     expected_schedule = [
         (1, 1, 5),
@@ -175,9 +168,7 @@ def test_requery_schedule_1_5_15_then_stops(payment_env):
             gateway=payment_env.gateway,
         )
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
 
         assert processed == 0
         assert payment.retry_count == 3
@@ -279,9 +270,7 @@ def test_requery_failed_not_found_releases_hold_and_records_failure(
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         history = db.scalars(
             select(PaymentStatusHistory)
             .where(PaymentStatusHistory.payment_id == payment_id)
@@ -294,9 +283,7 @@ def test_requery_failed_not_found_releases_hold_and_records_failure(
 
         assert payment.status == PaymentStatus.REFUNDED
         assert payment.failure_code == "BILLER_NOT_FOUND"
-        assert payment.failure_reason == (
-            "ElectroCo has no record of this payment."
-        )
+        assert payment.failure_reason == ("ElectroCo has no record of this payment.")
         assert hold.status == HoldStatus.RELEASED
         assert [entry.to_status for entry in history][-2:] == [
             PaymentStatus.FAILED,
@@ -321,9 +308,7 @@ def test_reconciliation_received_true_completes_and_clears_failure(
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         charges = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.reference_id == payment_id,
@@ -360,9 +345,7 @@ def test_reconciliation_received_false_fails_and_refunds(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         history = db.scalars(
             select(PaymentStatusHistory)
             .where(PaymentStatusHistory.payment_id == payment_id)

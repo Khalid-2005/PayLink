@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, Protocol
@@ -86,11 +85,8 @@ class BillerStatusResult:
 
 
 class BillerAdapter(Protocol):
-    def inquire(self, request: BillerInquiryRequest) -> BillerInquiryResult:
-        ...
+    def inquire(self, request: BillerInquiryRequest) -> BillerInquiryResult: ...
 
-    def pay(self, request: BillerPaymentRequest) -> BillerPaymentResult:
-        ...
+    def pay(self, request: BillerPaymentRequest) -> BillerPaymentResult: ...
 
-    def query_status(self, reference: str) -> BillerStatusResult:
-        ...
+    def query_status(self, reference: str) -> BillerStatusResult: ...

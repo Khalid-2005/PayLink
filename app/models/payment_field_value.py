@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime
 
@@ -17,9 +16,7 @@ from app.database.base import Base
 class PaymentFieldValue(Base):
     __tablename__ = "payment_field_value"
     __table_args__ = (
-        UniqueConstraint(
-            "payment_id", "field_id", name="uq_payment_field_value"
-        ),
+        UniqueConstraint("payment_id", "field_id", name="uq_payment_field_value"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

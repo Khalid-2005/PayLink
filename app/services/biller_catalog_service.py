@@ -210,9 +210,7 @@ def create_service(
     biller = get_biller(db, biller_id)
 
     if not biller.is_active:
-        raise CatalogConflictError(
-            "Cannot add a service to an inactive biller"
-        )
+        raise CatalogConflictError("Cannot add a service to an inactive biller")
 
     service = BillerService(biller_id=biller_id, **data)
     db.add(service)
@@ -247,9 +245,7 @@ def update_service(
     max_amount = data.get("max_amount", service.max_amount)
 
     if min_amount > max_amount:
-        raise ValueError(
-            "Minimum amount cannot exceed maximum amount"
-        )
+        raise ValueError("Minimum amount cannot exceed maximum amount")
 
     before_state = _snapshot(service)
 
@@ -338,15 +334,11 @@ def create_input_field(
     service = get_service(db, service_id)
 
     if not service.is_active:
-        raise CatalogConflictError(
-            "Cannot add an input field to an inactive service"
-        )
+        raise CatalogConflictError("Cannot add an input field to an inactive service")
 
     biller = get_biller(db, service.biller_id)
     if not biller.is_active:
-        raise CatalogConflictError(
-            "Cannot add an input field to an inactive biller"
-        )
+        raise CatalogConflictError("Cannot add an input field to an inactive biller")
 
     field = ServiceInputField(service_id=service_id, **data)
     db.add(field)

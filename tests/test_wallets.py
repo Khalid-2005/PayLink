@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -399,9 +398,7 @@ def test_blocked_customer_cannot_create_wallet(test_environment):
 
     with SessionLocal() as db:
         wallet_count = db.scalar(
-            select(func.count())
-            .select_from(Wallet)
-            .where(Wallet.user_id == user_id)
+            select(func.count()).select_from(Wallet).where(Wallet.user_id == user_id)
         )
 
         assert wallet_count == 0
@@ -431,9 +428,7 @@ def test_blocked_customer_cannot_top_up(test_environment):
         entry_count = db.scalar(
             select(func.count())
             .select_from(LedgerEntry)
-            .where(
-                LedgerEntry.idempotency_key == "blocked-topup-001"
-            )
+            .where(LedgerEntry.idempotency_key == "blocked-topup-001")
         )
 
         assert entry_count == 0
@@ -456,11 +451,7 @@ def test_blocked_customer_cannot_create_payment_hold(test_environment):
                 actor_role=user.role.value,
             )
 
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment.id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
 
         assert hold is None
 
@@ -510,14 +501,12 @@ def test_unblocked_customer_can_create_payment_hold(test_environment):
         assert result["status"] == HoldStatus.ACTIVE.value
         assert result["payment_status"] == PaymentStatus.FUNDS_HELD.value
 
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment.id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
 
         assert hold is not None
         assert hold.status == HoldStatus.ACTIVE
+
+
 def test_wallet_read_reflects_top_up_balance(test_environment):
     client, SessionLocal = test_environment
 
@@ -560,11 +549,11 @@ def test_wallet_read_reflects_top_up_balance(test_environment):
 
     # Verify the stored wallet columns are not being trusted.
     with SessionLocal() as db:
-        wallet = db.scalar(
-            select(Wallet).where(Wallet.id == uuid.UUID(wallet_id))
-        )
+        wallet = db.scalar(select(Wallet).where(Wallet.id == uuid.UUID(wallet_id)))
 
         assert wallet.available_balance == Decimal("0.00")
+
+
 def test_wallet_balance_reflects_top_up(test_environment):
     client, SessionLocal = test_environment
 

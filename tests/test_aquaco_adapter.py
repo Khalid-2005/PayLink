@@ -76,10 +76,7 @@ def _local_name(tag: str) -> str:
 def test_inquiry_success_builds_soap_request_and_parses_response():
     def handler(request):
         assert request.url.path == "/soap"
-        assert (
-            request.headers["SOAPAction"]
-            == "urn:paylink:aquaco:v1#BillInquiry"
-        )
+        assert request.headers["SOAPAction"] == "urn:paylink:aquaco:v1#BillInquiry"
         assert request.headers["content-type"].startswith("text/xml")
         root = ET.fromstring(request.content)
         values = {
@@ -314,6 +311,7 @@ def test_inquiry_missing_amount_or_bill_no_is_protocol_error():
     ]
 
     for body in responses:
+
         def handler(request, body=body):
             return httpx.Response(200, text=body)
 
@@ -338,10 +336,7 @@ def test_inquiry_requires_meter_number():
 
 def test_payment_success_paid():
     def handler(request):
-        assert (
-            request.headers["SOAPAction"]
-            == "urn:paylink:aquaco:v1#PayBill"
-        )
+        assert request.headers["SOAPAction"] == "urn:paylink:aquaco:v1#PayBill"
         root = ET.fromstring(request.content)
         values = {
             _local_name(element.tag): (element.text or "")

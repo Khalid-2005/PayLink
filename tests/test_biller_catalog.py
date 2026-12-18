@@ -1,4 +1,3 @@
-
 from decimal import Decimal
 from uuid import UUID
 
@@ -167,19 +166,20 @@ def test_inactive_billers_are_hidden_by_default(catalog_environment):
 
     biller = create_biller(client).json()
 
-    response = client.patch(
-        f"/api/v1/billers/{biller['id']}/deactivate"
-    )
+    response = client.patch(f"/api/v1/billers/{biller['id']}/deactivate")
 
     assert response.status_code == 200
     assert response.json()["is_active"] is False
     assert client.get("/api/v1/billers").json() == []
-    assert len(
-        client.get(
-            "/api/v1/billers",
-            params={"include_inactive": True},
-        ).json()
-    ) == 1
+    assert (
+        len(
+            client.get(
+                "/api/v1/billers",
+                params={"include_inactive": True},
+            ).json()
+        )
+        == 1
+    )
 
 
 def test_create_service_and_reject_invalid_amount_range(
@@ -221,9 +221,7 @@ def test_cannot_create_service_for_inactive_biller(catalog_environment):
 
     biller = create_biller(client).json()
 
-    client.patch(
-        f"/api/v1/billers/{biller['id']}/deactivate"
-    )
+    client.patch(f"/api/v1/billers/{biller['id']}/deactivate")
 
     response = create_service(client, biller["id"])
 
@@ -236,13 +234,9 @@ def test_services_of_inactive_biller_are_hidden(catalog_environment):
     biller = create_biller(client).json()
     service = create_service(client, biller["id"]).json()
 
-    client.patch(
-        f"/api/v1/billers/{biller['id']}/deactivate"
-    )
+    client.patch(f"/api/v1/billers/{biller['id']}/deactivate")
 
-    response = client.get(
-        f"/api/v1/billers/{biller['id']}/services"
-    )
+    response = client.get(f"/api/v1/billers/{biller['id']}/services")
 
     assert response.status_code == 200
     assert response.json() == []
@@ -281,9 +275,7 @@ def test_create_and_list_input_fields(catalog_environment):
     assert response.status_code == 201
     assert response.json()["field_key"] == "meter_number"
 
-    listing = client.get(
-        f"/api/v1/services/{service['id']}/input-fields"
-    )
+    listing = client.get(f"/api/v1/services/{service['id']}/input-fields")
 
     assert listing.status_code == 200
     assert len(listing.json()) == 1
@@ -307,9 +299,7 @@ def test_cannot_create_input_field_for_inactive_service(
     biller = create_biller(client).json()
     service = create_service(client, biller["id"]).json()
 
-    client.patch(
-        f"/api/v1/services/{service['id']}/deactivate"
-    )
+    client.patch(f"/api/v1/services/{service['id']}/deactivate")
 
     response = create_field(client, service["id"])
 
@@ -331,15 +321,11 @@ def test_update_and_delete_unused_input_field(catalog_environment):
     assert update.status_code == 200
     assert update.json()["label"] == "Updated Meter Number"
 
-    deletion = client.delete(
-        f"/api/v1/input-fields/{field['id']}"
-    )
+    deletion = client.delete(f"/api/v1/input-fields/{field['id']}")
 
     assert deletion.status_code == 204
 
-    missing = client.get(
-        f"/api/v1/input-fields/{field['id']}"
-    )
+    missing = client.get(f"/api/v1/input-fields/{field['id']}")
 
     assert missing.status_code == 404
 
@@ -400,15 +386,11 @@ def test_cannot_delete_input_field_used_by_payment(catalog_environment):
         )
         db.commit()
 
-    response = client.delete(
-        f"/api/v1/input-fields/{field_id}"
-    )
+    response = client.delete(f"/api/v1/input-fields/{field_id}")
 
     assert response.status_code == 409
 
-    still_exists = client.get(
-        f"/api/v1/input-fields/{field_id}"
-    )
+    still_exists = client.get(f"/api/v1/input-fields/{field_id}")
 
     assert still_exists.status_code == 200
 

@@ -43,10 +43,7 @@ def _response_values(response) -> dict[str, str]:
 
 def _has_soap_fault(response) -> bool:
     root = ET.fromstring(response.text)
-    return any(
-        _local_name(element.tag) == "Fault"
-        for element in root.iter()
-    )
+    return any(_local_name(element.tag) == "Fault" for element in root.iter())
 
 
 def _post_soap(
@@ -60,11 +57,7 @@ def _post_soap(
     headers = {"Content-Type": "text/xml; charset=utf-8"}
     if include_action:
         headers["SOAPAction"] = f"urn:paylink:aquaco:v1#{operation}"
-    content = (
-        raw_body
-        if raw_body is not None
-        else _soap_xml(operation, fields or {})
-    )
+    content = raw_body if raw_body is not None else _soap_xml(operation, fields or {})
     return client.post("/soap", content=content, headers=headers)
 
 
@@ -142,8 +135,7 @@ def test_unknown_meter_inquiry_returns_http_200_fault(client):
     assert _has_soap_fault(response)
     root = ET.fromstring(response.text)
     assert any(
-        _local_name(element.tag) == "Fault"
-        and element.tag == f"{{{SOAP_NS}}}Fault"
+        _local_name(element.tag) == "Fault" and element.tag == f"{{{SOAP_NS}}}Fault"
         for element in root.iter()
     )
 

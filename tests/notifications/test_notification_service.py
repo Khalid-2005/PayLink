@@ -245,3 +245,21 @@ def test_notification_service_rejects_unknown_user(notification_db):
             locale="en",
             context={"payment_reference": "PL-104", "amount": "1.00"},
         )
+
+
+def test_notification_event_key_prevents_duplicate_delivery(notification_db):
+    db, user_id = notification_db
+    service, providers = make_service()
+    kwargs = dict(
+        db=db,
+        user_id=user_id,
+        channel=NotificationChannel.SMS,
+        template_code="PAYMENT_COMPLETED",
+        locale="en",
+        context={"payment_reference": "PL-IDEMPOTENT", "amount": "10.00"},
+        source_event_key="event-123:SMS",
+    )
+    first = service.send(**kwargs)
+    second = service.send(**kwargs)
+    assert first.id == second.id
+    assert len(providers[NotificationChannel.SMS].sent_messages) == 1

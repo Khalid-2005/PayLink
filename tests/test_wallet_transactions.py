@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -154,10 +153,7 @@ def test_transaction_history_is_newest_first(
 
     transactions = response.json()["transactions"]
 
-    amounts = [
-        Decimal(item["running_balance"])
-        for item in transactions
-    ]
+    amounts = [Decimal(item["running_balance"]) for item in transactions]
 
     assert amounts == [
         Decimal("50.00"),
@@ -198,12 +194,8 @@ def test_transaction_history_pagination(
     assert len(first_data["transactions"]) == 2
     assert len(second_data["transactions"]) == 2
 
-    first_ids = {
-        item["id"] for item in first_data["transactions"]
-    }
-    second_ids = {
-        item["id"] for item in second_data["transactions"]
-    }
+    first_ids = {item["id"] for item in first_data["transactions"]}
+    second_ids = {item["id"] for item in second_data["transactions"]}
 
     assert first_ids.isdisjoint(second_ids)
 
@@ -266,8 +258,7 @@ def test_database_rejects_non_positive_ledger_amount(
 
         entries = db.scalars(
             select(LedgerEntry).where(
-                LedgerEntry.idempotency_key
-                == "invalid-negative-ledger-entry"
+                LedgerEntry.idempotency_key == "invalid-negative-ledger-entry"
             )
         ).all()
 

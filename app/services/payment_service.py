@@ -1,4 +1,3 @@
-
 import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -102,8 +101,7 @@ def _as_utc(value: datetime) -> datetime:
 
 def _generate_reference(prefix: str) -> str:
     return (
-        f"{prefix}-{datetime.now(timezone.utc):%Y%m%d}-"
-        f"{uuid.uuid4().hex[:12].upper()}"
+        f"{prefix}-{datetime.now(timezone.utc):%Y%m%d}-{uuid.uuid4().hex[:12].upper()}"
     )
 
 
@@ -127,14 +125,10 @@ def _resolve_target_customer(
         )
 
     if not actor.is_active or actor.is_blocked:
-        raise PaymentAuthorizationError(
-            "Agent account is not active or is blocked."
-        )
+        raise PaymentAuthorizationError("Agent account is not active or is blocked.")
 
     if target_customer_id is None:
-        raise TargetCustomerRequiredError(
-            "Agents must provide a target customer_id."
-        )
+        raise TargetCustomerRequiredError("Agents must provide a target customer_id.")
 
     target = db.get(UserAccount, target_customer_id)
 
@@ -161,16 +155,12 @@ def _get_active_service(
     service = db.get(BillerService, service_id)
 
     if service is None or not service.is_active:
-        raise ServiceUnavailableError(
-            "The selected service is not available."
-        )
+        raise ServiceUnavailableError("The selected service is not available.")
 
     biller = db.get(Biller, service.biller_id)
 
     if biller is None or not biller.is_active:
-        raise ServiceUnavailableError(
-            "The selected biller is not available."
-        )
+        raise ServiceUnavailableError("The selected biller is not available.")
 
     return service, biller
 
@@ -181,19 +171,13 @@ def _validate_field_value(
 ) -> None:
     if field.data_type == InputDataType.NUMBER:
         if not re.fullmatch(r"\d+", value):
-            raise InvalidInputError(
-                f"{field.label} must contain digits only."
-            )
+            raise InvalidInputError(f"{field.label} must contain digits only.")
     elif field.data_type == InputDataType.PHONE:
         if not re.fullmatch(r"\+?\d{7,15}", value):
-            raise InvalidInputError(
-                f"{field.label} is not a valid phone number."
-            )
+            raise InvalidInputError(f"{field.label} is not a valid phone number.")
     elif field.data_type == InputDataType.METER:
         if not re.fullmatch(r"[A-Za-z0-9\-]{3,50}", value):
-            raise InvalidInputError(
-                f"{field.label} is not a valid meter number."
-            )
+            raise InvalidInputError(f"{field.label} is not a valid meter number.")
 
     if field.validation_regex:
         if not re.fullmatch(field.validation_regex, value):
@@ -208,9 +192,7 @@ def _validate_input_values(
     input_values: dict[str, str],
 ) -> dict[str, str]:
     fields = db.scalars(
-        select(ServiceInputField).where(
-            ServiceInputField.service_id == service_id
-        )
+        select(ServiceInputField).where(ServiceInputField.service_id == service_id)
     ).all()
 
     field_map = {field.field_key: field for field in fields}
@@ -219,8 +201,7 @@ def _validate_input_values(
 
     if unknown:
         raise InvalidInputError(
-            "Unknown service input fields: "
-            + ", ".join(sorted(unknown))
+            "Unknown service input fields: " + ", ".join(sorted(unknown))
         )
 
     normalized: dict[str, str] = {}
@@ -230,9 +211,7 @@ def _validate_input_values(
 
         if raw_value is None or str(raw_value).strip() == "":
             if field.is_required:
-                raise InvalidInputError(
-                    f"{field.label} is required."
-                )
+                raise InvalidInputError(f"{field.label} is required.")
             continue
 
         value = str(raw_value).strip()
@@ -304,8 +283,7 @@ def create_bill_inquiry(
         biller_reference=result.biller_reference,
         status=BillInquiryStatus.ACTIVE,
         raw_response=result.raw,
-        expires_at=_now()
-        + timedelta(minutes=get_inquiry_ttl_minutes()),
+        expires_at=_now() + timedelta(minutes=get_inquiry_ttl_minutes()),
     )
 
     db.add(inquiry)
@@ -457,11 +435,7 @@ def _continue_payment(
     actor: UserAccount | None = None,
 ) -> Payment:
     acting_user = actor or customer
-    hold = db.scalar(
-        select(WalletHold).where(
-            WalletHold.payment_id == payment.id
-        )
-    )
+    hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
 
     if payment.status == PaymentStatus.INITIATED:
         try:
@@ -506,20 +480,13 @@ def _continue_payment(
 
     if payment.status == PaymentStatus.FUNDS_HELD:
         payment, claimed = claim_payment_for_biller(db, payment.id)
-        hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment.id
-            )
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         hold_id = hold.id if hold is not None else hold_id
 
         if not claimed:
             return payment
 
-    if (
-        payment.status == PaymentStatus.SENT_TO_BILLER
-        and payment.biller_reference
-    ):
+    if payment.status == PaymentStatus.SENT_TO_BILLER and payment.biller_reference:
         if hold_id is None and hold is not None:
             hold_id = hold.id
 
@@ -614,8 +581,7 @@ def _continue_payment(
         mark_payment_unknown(
             db,
             payment.id,
-            result.failure_message
-            or "The biller reported an unknown payment outcome.",
+            result.failure_message or "The biller reported an unknown payment outcome.",
             failure_code=result.failure_code or "BILLER_UNKNOWN",
             actor_user_id=acting_user.id,
             actor_role=acting_user.role.value,
@@ -650,18 +616,12 @@ def resume_payment(
     )
 
     if actor.role == UserRole.AGENT:
-        if (
-            payment.customer_id != target_customer.id
-            or payment.agent_id != actor.id
-        ):
+        if payment.customer_id != target_customer.id or payment.agent_id != actor.id:
             raise IdempotencyConflictError(
                 "This idempotency key belongs to a different agent, "
                 "customer, or request."
             )
-    elif (
-        payment.customer_id != target_customer.id
-        or payment.agent_id is not None
-    ):
+    elif payment.customer_id != target_customer.id or payment.agent_id is not None:
         raise IdempotencyConflictError(
             "This idempotency key belongs to a different customer or "
             "agent-assisted payment."
@@ -692,9 +652,7 @@ def resume_payment(
 
     service, _ = _get_active_service(db, payment.service_id)
 
-    wallet = db.scalar(
-        select(Wallet).where(Wallet.id == payment.wallet_id)
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == payment.wallet_id))
 
     if wallet is None:
         raise WalletNotFoundError("Wallet not found.")
@@ -740,9 +698,7 @@ def create_payment(
     )
     agent_id = actor.id if actor.role == UserRole.AGENT else None
 
-    existing = db.scalar(
-        select(Payment).where(Payment.idempotency_key == key)
-    )
+    existing = db.scalar(select(Payment).where(Payment.idempotency_key == key))
 
     if existing is not None:
         return resume_payment(
@@ -766,9 +722,7 @@ def create_payment(
     # A concurrent request with the same idempotency key may have committed
     # while we waited for the inquiry row lock. Re-check under the lock before
     # treating the consumed inquiry as a conflict.
-    existing = db.scalar(
-        select(Payment).where(Payment.idempotency_key == key)
-    )
+    existing = db.scalar(select(Payment).where(Payment.idempotency_key == key))
 
     if existing is not None:
         return resume_payment(
@@ -798,14 +752,10 @@ def create_payment(
 
     service, _ = _get_active_service(db, inquiry.service_id)
 
-    wallet = db.scalar(
-        select(Wallet).where(Wallet.user_id == target_customer.id)
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.user_id == target_customer.id))
 
     if wallet is None:
-        raise WalletNotFoundError(
-            "A wallet is required before paying a bill."
-        )
+        raise WalletNotFoundError("A wallet is required before paying a bill.")
 
     target_customer = db.scalar(
         select(UserAccount)
@@ -862,9 +812,7 @@ def create_payment(
     except IntegrityError:
         db.rollback()
 
-        existing = db.scalar(
-            select(Payment).where(Payment.idempotency_key == key)
-        )
+        existing = db.scalar(select(Payment).where(Payment.idempotency_key == key))
 
         if existing is not None:
             return resume_payment(
@@ -947,17 +895,13 @@ def record_unauthorized_payment_access(
 def _normalize_date_from(value: date | datetime) -> datetime:
     if isinstance(value, datetime):
         return _as_utc(value)
-    return datetime.combine(value, time.min, tzinfo=EGYPT_TZ).astimezone(
-        timezone.utc
-    )
+    return datetime.combine(value, time.min, tzinfo=EGYPT_TZ).astimezone(timezone.utc)
 
 
 def _normalize_date_to(value: date | datetime) -> tuple[datetime, bool]:
     if isinstance(value, datetime):
         return _as_utc(value), True
-    next_day = datetime.combine(value, time.min, tzinfo=EGYPT_TZ) + timedelta(
-        days=1
-    )
+    next_day = datetime.combine(value, time.min, tzinfo=EGYPT_TZ) + timedelta(days=1)
     return next_day.astimezone(timezone.utc), False
 
 
@@ -976,9 +920,7 @@ def search_payments(
 ) -> dict:
     """Search payment history for authorized Support and Admin users."""
     if current_user.role not in {UserRole.SUPPORT, UserRole.ADMIN}:
-        raise PermissionError(
-            "You do not have permission to search payment history."
-        )
+        raise PermissionError("You do not have permission to search payment history.")
 
     if page < 1:
         raise ValueError("Page must be at least 1.")
@@ -1010,12 +952,7 @@ def search_payments(
         else:
             filters.append(Payment.created_at < end_dt)
 
-    total = (
-        db.scalar(
-            select(func.count(Payment.id)).where(*filters)
-        )
-        or 0
-    )
+    total = db.scalar(select(func.count(Payment.id)).where(*filters)) or 0
 
     if total == 0:
         return {
@@ -1092,8 +1029,7 @@ def get_payment_detail(
         raise LookupError("Payment not found.")
 
     is_assigned_agent = (
-        current_user.role == UserRole.AGENT
-        and payment.agent_id == current_user.id
+        current_user.role == UserRole.AGENT and payment.agent_id == current_user.id
     )
 
     if (
@@ -1101,9 +1037,7 @@ def get_payment_detail(
         and not is_assigned_agent
         and current_user.role not in {UserRole.ADMIN, UserRole.SUPPORT}
     ):
-        raise PermissionError(
-            "You do not have permission to view this payment."
-        )
+        raise PermissionError("You do not have permission to view this payment.")
 
     customer_row = db.get(UserAccount, payment.customer_id)
     service = db.get(BillerService, payment.service_id)
@@ -1149,9 +1083,7 @@ def get_payment_detail(
         "history": [
             {
                 "from_status": (
-                    entry.from_status.value
-                    if entry.from_status is not None
-                    else None
+                    entry.from_status.value if entry.from_status is not None else None
                 ),
                 "to_status": entry.to_status.value,
                 "reason": entry.reason,

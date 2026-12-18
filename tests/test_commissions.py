@@ -91,9 +91,7 @@ def test_agent_assisted_payment_credits_commission_and_audit(payment_env):
     _set_fixed_fee(payment_env, "2.50")
     payment_env.fund(Decimal("500.00"))
 
-    inquiry, pay_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-pay-1"
-    )
+    inquiry, pay_resp = _agent_inquire_and_pay(payment_env, key="agent-pay-1")
     assert pay_resp.status_code == 201
     body = pay_resp.json()
 
@@ -112,9 +110,7 @@ def test_agent_assisted_payment_credits_commission_and_audit(payment_env):
         assert payment.commission_amount == Decimal("1.00")
 
         # Customer wallet is debited 102.50
-        cust_bal = wallet_service.get_wallet_balance(
-            db, payment_env.wallet_id
-        )
+        cust_bal = wallet_service.get_wallet_balance(db, payment_env.wallet_id)
         assert cust_bal["ledger_balance"] == Decimal("397.50")
 
         # Agent wallet is created and credited 1.00
@@ -168,9 +164,7 @@ def test_duplicate_resume_requery_and_reconciliation_never_credit_twice(
     payment_env.fund(Decimal("1000.00"))
 
     # 1. Duplicate idempotent request
-    inquiry, first_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-dup-1"
-    )
+    inquiry, first_resp = _agent_inquire_and_pay(payment_env, key="agent-dup-1")
     assert first_resp.status_code == 201
     second_resp = payment_env.client.post(
         "/api/v1/payments",
@@ -261,9 +255,7 @@ def test_duplicate_resume_requery_and_reconciliation_never_credit_twice(
             Decimal("2.00"),
             Decimal("3.00"),
         }
-        assert wallet_service.get_ledger_balance(
-            db, agent_wallet.id
-        ) == Decimal("3.00")
+        assert wallet_service.get_ledger_balance(db, agent_wallet.id) == Decimal("3.00")
 
 
 def test_failed_rejected_unknown_and_pending_credit_no_commission(payment_env):
@@ -272,9 +264,7 @@ def test_failed_rejected_unknown_and_pending_credit_no_commission(payment_env):
 
     # 1. Biller refusal -> Refunded
     payment_env.adapter.pay_error = BillerRejected("Invalid", code="BAD")
-    _, refused_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-refused"
-    )
+    _, refused_resp = _agent_inquire_and_pay(payment_env, key="agent-refused")
     assert refused_resp.status_code == 201
     assert refused_resp.json()["status"] == PaymentStatus.REFUNDED.value
     assert refused_resp.json()["commission_amount"] == "0.00"
@@ -294,9 +284,7 @@ def test_failed_rejected_unknown_and_pending_credit_no_commission(payment_env):
         biller_reference="SMALL",
         raw={},
     )
-    _, rejected_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-rejected"
-    )
+    _, rejected_resp = _agent_inquire_and_pay(payment_env, key="agent-rejected")
     assert rejected_resp.status_code == 422
     assert rejected_resp.json()["status"] == PaymentStatus.REJECTED.value
     assert rejected_resp.json()["commission_amount"] == "0.00"
@@ -340,9 +328,7 @@ def test_failed_rejected_unknown_and_pending_credit_no_commission(payment_env):
         assert p.commission_amount == Decimal("0.00")
 
         assert (
-            db.scalar(
-                select(Wallet).where(Wallet.user_id == payment_env.agent_id)
-            )
+            db.scalar(select(Wallet).where(Wallet.user_id == payment_env.agent_id))
             is None
         )
         assert (
@@ -362,9 +348,7 @@ def test_zero_fee_promotion_short_circuits_without_commission_rule(
 
     with payment_env.SessionLocal() as db:
         # Remove all commission rules to verify zero-fee short-circuit
-        db.execute(
-            update(CommissionRule).values(is_active=False)
-        )
+        db.execute(update(CommissionRule).values(is_active=False))
         db.add(
             Promotion(
                 biller_id=payment_env.biller_id,
@@ -378,9 +362,7 @@ def test_zero_fee_promotion_short_circuits_without_commission_rule(
         )
         db.commit()
 
-    inquiry, pay_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-zero-fee"
-    )
+    inquiry, pay_resp = _agent_inquire_and_pay(payment_env, key="agent-zero-fee")
     assert inquiry["fee_amount"] == "0.00"
     assert pay_resp.status_code == 201
     body = pay_resp.json()
@@ -389,9 +371,7 @@ def test_zero_fee_promotion_short_circuits_without_commission_rule(
 
     with payment_env.SessionLocal() as db:
         assert (
-            db.scalar(
-                select(Wallet).where(Wallet.user_id == payment_env.agent_id)
-            )
+            db.scalar(select(Wallet).where(Wallet.user_id == payment_env.agent_id))
             is None
         )
         assert (
@@ -412,9 +392,7 @@ def test_missing_commission_rule_with_positive_fee_returns_409(payment_env):
         db.execute(update(CommissionRule).values(is_active=False))
         db.commit()
 
-    _, pay_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-missing-comm-rule"
-    )
+    _, pay_resp = _agent_inquire_and_pay(payment_env, key="agent-missing-comm-rule")
     assert pay_resp.status_code == 409
     assert "commission rule" in pay_resp.json()["detail"].lower()
 
@@ -465,9 +443,7 @@ def test_agent_and_customer_authorization_and_idempotency_isolation(
     _set_fixed_fee(payment_env, "2.50")
     payment_env.fund(Decimal("500.00"))
 
-    other_agent_id, other_agent_headers = _create_user(
-        payment_env, role=UserRole.AGENT
-    )
+    other_agent_id, other_agent_headers = _create_user(payment_env, role=UserRole.AGENT)
     admin_id, admin_headers = _create_user(payment_env, role=UserRole.ADMIN)
     blocked_cust_id, _ = _create_user(
         payment_env, role=UserRole.CUSTOMER, is_blocked=True
@@ -747,8 +723,7 @@ def test_commission_effective_date_lookup_rounding_and_concurrent_wallet(
 
         def flush_with_wallet_race(*args, **kwargs):
             if not race_injected["done"] and any(
-                isinstance(obj, Wallet)
-                and obj.user_id == payment_env.agent_id
+                isinstance(obj, Wallet) and obj.user_id == payment_env.agent_id
                 for obj in db.new
             ):
                 race_injected["done"] = True
@@ -805,17 +780,15 @@ def test_commission_cairo_date_and_agent_timeout_history_attribution(
         db.commit()
 
         # Africa/Cairo date is Dec 18 -> 40% rule applies
-        assert commission_service.calculate_commission(
-            db, Decimal("2.50")
-        ) == Decimal("1.00")
+        assert commission_service.calculate_commission(db, Decimal("2.50")) == Decimal(
+            "1.00"
+        )
 
     # Live agent timeout attributes UNKNOWN transition to AGENT
     _set_fixed_fee(payment_env, "2.50")
     payment_env.fund(Decimal("500.00"))
     payment_env.adapter.pay_error = BillerTimeout("Live timeout")
-    _, unk_resp = _agent_inquire_and_pay(
-        payment_env, key="agent-live-timeout-attr"
-    )
+    _, unk_resp = _agent_inquire_and_pay(payment_env, key="agent-live-timeout-attr")
     assert unk_resp.status_code == 202
     live_unk_id = uuid.UUID(unk_resp.json()["id"])
 

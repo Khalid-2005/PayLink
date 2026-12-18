@@ -637,9 +637,7 @@ def test_velocity_block_rejects_during_window_and_recovers_after_expiry(
     # Seed 5 recent attempts in the last 30 seconds
     with payment_env.SessionLocal() as db:
         for i in range(5):
-            status_val = (
-                PaymentStatus.UNKNOWN if i == 0 else PaymentStatus.COMPLETED
-            )
+            status_val = PaymentStatus.UNKNOWN if i == 0 else PaymentStatus.COMPLETED
             _insert_payment(
                 db,
                 payment_env,

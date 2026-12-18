@@ -228,9 +228,7 @@ def test_configuration_endpoints_require_admin_role(config_env):
     fee = _create_default_fee(
         config_env.client, config_env.service_id, config_env.admin_headers
     )
-    limit = _create_default_limit(
-        config_env.client, config_env.admin_headers
-    )
+    limit = _create_default_limit(config_env.client, config_env.admin_headers)
 
     fee_id = fee["id"]
     limit_id = limit["id"]
@@ -290,9 +288,7 @@ def test_configuration_endpoints_require_admin_role(config_env):
             forbidden = config_env.client.request(
                 method, url, json=body, headers=headers
             )
-            assert (
-                forbidden.status_code == 403
-            ), f"{method} {url} for {role_name}"
+            assert forbidden.status_code == 403, f"{method} {url} for {role_name}"
 
 
 # ------------------------------------------------------------------
@@ -1139,9 +1135,7 @@ def test_fee_and_limit_mutations_write_complete_audit_logs(config_env):
 
     with config_env.SessionLocal() as db:
         audits = list(
-            db.scalars(
-                select(AuditLog).order_by(AuditLog.created_at.asc())
-            ).all()
+            db.scalars(select(AuditLog).order_by(AuditLog.created_at.asc())).all()
         )
 
     assert len(audits) == 6

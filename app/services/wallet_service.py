@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -53,9 +52,7 @@ def _validate_amount(amount: Decimal) -> None:
 
 def _ensure_user_not_blocked(db: Session, user_id: uuid.UUID) -> None:
     user = db.scalar(
-        select(UserAccount)
-        .where(UserAccount.id == user_id)
-        .with_for_update()
+        select(UserAccount).where(UserAccount.id == user_id).with_for_update()
     )
 
     if user is None:
@@ -78,22 +75,16 @@ def simulate_card_payment(amount: Decimal) -> bool:
 
 def create_wallet_for_user(db: Session, user_id: uuid.UUID) -> Wallet:
     user = db.scalar(
-        select(UserAccount)
-        .where(UserAccount.id == user_id)
-        .with_for_update()
+        select(UserAccount).where(UserAccount.id == user_id).with_for_update()
     )
 
     if user is None:
         raise LookupError("User not found.")
 
     if user.is_blocked:
-        raise WalletUnavailableError(
-            "Blocked customers cannot create wallets."
-        )
+        raise WalletUnavailableError("Blocked customers cannot create wallets.")
 
-    existing_wallet = db.scalar(
-        select(Wallet).where(Wallet.user_id == user_id)
-    )
+    existing_wallet = db.scalar(select(Wallet).where(Wallet.user_id == user_id))
 
     if existing_wallet is not None:
         return existing_wallet
@@ -108,9 +99,7 @@ def create_wallet_for_user(db: Session, user_id: uuid.UUID) -> Wallet:
     except IntegrityError:
         db.rollback()
 
-        existing_wallet = db.scalar(
-            select(Wallet).where(Wallet.user_id == user_id)
-        )
+        existing_wallet = db.scalar(select(Wallet).where(Wallet.user_id == user_id))
 
         if existing_wallet is not None:
             return existing_wallet
@@ -119,21 +108,16 @@ def create_wallet_for_user(db: Session, user_id: uuid.UUID) -> Wallet:
 
 
 def get_wallet_balance(db: Session, wallet_id: uuid.UUID) -> dict:
-    wallet = db.scalar(
-        select(Wallet).where(Wallet.id == wallet_id)
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id))
 
     if wallet is None:
         raise LookupError("Wallet not found.")
 
     total_balance = _get_ledger_balance(db, wallet_id)
 
-    active_holds_query = (
-        select(func.coalesce(func.sum(WalletHold.amount), ZERO))
-        .where(
-            WalletHold.wallet_id == wallet_id,
-            WalletHold.status == HoldStatus.ACTIVE,
-        )
+    active_holds_query = select(func.coalesce(func.sum(WalletHold.amount), ZERO)).where(
+        WalletHold.wallet_id == wallet_id,
+        WalletHold.status == HoldStatus.ACTIVE,
     )
 
     held_balance = Decimal(db.scalar(active_holds_query))
@@ -155,9 +139,7 @@ def get_wallet_transactions(
     page: int = 1,
     page_size: int = 20,
 ) -> dict:
-    wallet = db.scalar(
-        select(Wallet).where(Wallet.id == wallet_id)
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id))
 
     if wallet is None:
         raise LookupError("Wallet not found.")
@@ -201,9 +183,7 @@ def _existing_top_up(
     amount: Decimal,
 ) -> LedgerEntry | None:
     existing = db.scalar(
-        select(LedgerEntry).where(
-            LedgerEntry.idempotency_key == idempotency_key
-        )
+        select(LedgerEntry).where(LedgerEntry.idempotency_key == idempotency_key)
     )
 
     if existing is None:
@@ -241,11 +221,7 @@ def create_card_top_up(
     if not idempotency_key:
         raise ValueError("Idempotency key cannot be empty.")
 
-    wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.id == wallet_id)
-        .with_for_update()
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update())
 
     if wallet is None:
         raise LookupError("Wallet not found.")
@@ -278,9 +254,7 @@ def create_card_top_up(
 
     if not simulate_card_payment(amount):
         db.rollback()
-        raise PaymentFailedError(
-            "The simulated card payment was unsuccessful."
-        )
+        raise PaymentFailedError("The simulated card payment was unsuccessful.")
 
     current_balance = _get_ledger_balance(db, wallet_id)
     reference_id = uuid.uuid4()
@@ -387,15 +361,11 @@ def _get_hold_ledger_entry(
     idempotency_key: str,
 ) -> LedgerEntry:
     entry = db.scalar(
-        select(LedgerEntry).where(
-            LedgerEntry.idempotency_key == idempotency_key
-        )
+        select(LedgerEntry).where(LedgerEntry.idempotency_key == idempotency_key)
     )
 
     if entry is None:
-        raise HoldConflictError(
-            "The hold operation is missing its ledger entry."
-        )
+        raise HoldConflictError("The hold operation is missing its ledger entry.")
 
     return entry
 
@@ -407,11 +377,7 @@ def create_wallet_hold(
     actor_user_id: uuid.UUID,
     actor_role: str,
 ) -> dict:
-    wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.id == wallet_id)
-        .with_for_update()
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update())
 
     if wallet is None:
         raise LookupError("Wallet not found.")
@@ -419,23 +385,17 @@ def create_wallet_hold(
     _ensure_user_not_blocked(db, wallet.user_id)
 
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == payment_id).with_for_update()
     )
 
     if payment is None:
         raise LookupError("Payment not found.")
 
     if payment.wallet_id != wallet_id:
-        raise HoldConflictError(
-            "This payment does not belong to the specified wallet."
-        )
+        raise HoldConflictError("This payment does not belong to the specified wallet.")
 
     existing_hold = db.scalar(
-        select(WalletHold)
-        .where(WalletHold.payment_id == payment_id)
-        .with_for_update()
+        select(WalletHold).where(WalletHold.payment_id == payment_id).with_for_update()
     )
 
     if existing_hold is not None:
@@ -458,9 +418,7 @@ def create_wallet_hold(
         )
 
     if payment.status != PaymentStatus.INITIATED:
-        raise HoldConflictError(
-            "A hold can only be created for an initiated payment."
-        )
+        raise HoldConflictError("A hold can only be created for an initiated payment.")
 
     if wallet.status != WalletStatus.ACTIVE:
         raise WalletUnavailableError("This wallet is not active.")
@@ -471,9 +429,7 @@ def create_wallet_hold(
     balance = get_wallet_balance(db, wallet_id)
 
     if balance["available_balance"] < amount:
-        raise WalletUnavailableError(
-            "The wallet does not have enough available funds."
-        )
+        raise WalletUnavailableError("The wallet does not have enough available funds.")
 
     previous_payment_status = payment.status.value
 
@@ -537,9 +493,7 @@ def create_wallet_hold(
                 "hold_id": str(hold.id),
                 "payment_id": str(payment_id),
                 "amount": str(amount),
-                "available_balance": str(
-                    balance["available_balance"] - amount
-                ),
+                "available_balance": str(balance["available_balance"] - amount),
             },
         )
 
@@ -549,9 +503,7 @@ def create_wallet_hold(
         db.rollback()
 
         existing_hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == payment_id
-            )
+            select(WalletHold).where(WalletHold.payment_id == payment_id)
         )
 
         if existing_hold is None or existing_hold.wallet_id != wallet_id:
@@ -592,11 +544,7 @@ def capture_wallet_hold(
     actor_role: str,
     biller_reference: str | None = None,
 ) -> dict:
-    wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.id == wallet_id)
-        .with_for_update()
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update())
 
     if wallet is None:
         raise LookupError("Wallet not found.")
@@ -614,9 +562,7 @@ def capture_wallet_hold(
         raise LookupError("Hold not found for this wallet.")
 
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == hold.payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == hold.payment_id).with_for_update()
     )
 
     if payment is None:
@@ -632,23 +578,17 @@ def capture_wallet_hold(
 
         entry = _get_hold_ledger_entry(db, capture_key)
 
-        return _hold_operation_response(
-            db, hold, entry, True, payment
-        )
+        return _hold_operation_response(db, hold, entry, True, payment)
 
     if hold.status != HoldStatus.ACTIVE:
-        raise HoldConflictError(
-            "Only an active hold can be captured."
-        )
+        raise HoldConflictError("Only an active hold can be captured.")
 
     if payment.status not in {
         PaymentStatus.FUNDS_HELD,
         PaymentStatus.SENT_TO_BILLER,
         PaymentStatus.UNKNOWN,
     }:
-        raise HoldConflictError(
-            "The payment is not in a capturable state."
-        )
+        raise HoldConflictError("The payment is not in a capturable state.")
 
     previous_hold_status = hold.status.value
     previous_payment_status = payment.status.value
@@ -717,9 +657,7 @@ def capture_wallet_hold(
     db.refresh(payment)
     db.refresh(entry)
 
-    return _hold_operation_response(
-        db, hold, entry, False, payment
-    )
+    return _hold_operation_response(db, hold, entry, False, payment)
 
 
 def release_wallet_hold(
@@ -731,11 +669,7 @@ def release_wallet_hold(
     failure_code: str | None = None,
     failure_reason: str | None = None,
 ) -> dict:
-    wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.id == wallet_id)
-        .with_for_update()
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update())
 
     if wallet is None:
         raise LookupError("Wallet not found.")
@@ -753,9 +687,7 @@ def release_wallet_hold(
         raise LookupError("Hold not found for this wallet.")
 
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.id == hold.payment_id)
-        .with_for_update()
+        select(Payment).where(Payment.id == hold.payment_id).with_for_update()
     )
 
     if payment is None:
@@ -771,14 +703,10 @@ def release_wallet_hold(
 
         entry = _get_hold_ledger_entry(db, release_key)
 
-        return _hold_operation_response(
-            db, hold, entry, True, payment
-        )
+        return _hold_operation_response(db, hold, entry, True, payment)
 
     if hold.status != HoldStatus.ACTIVE:
-        raise HoldConflictError(
-            "Only an active hold can be released."
-        )
+        raise HoldConflictError("Only an active hold can be released.")
 
     if payment.status not in {
         PaymentStatus.FUNDS_HELD,
@@ -786,9 +714,7 @@ def release_wallet_hold(
         PaymentStatus.UNKNOWN,
         PaymentStatus.FAILED,
     }:
-        raise HoldConflictError(
-            "The payment is not in a releasable state."
-        )
+        raise HoldConflictError("The payment is not in a releasable state.")
 
     previous_hold_status = hold.status.value
     previous_payment_status = payment.status.value
@@ -856,9 +782,7 @@ def release_wallet_hold(
         before_state={
             "hold_status": previous_hold_status,
             "payment_status": previous_payment_status,
-            "available_balance": str(
-                current_balance - hold.amount
-            ),
+            "available_balance": str(current_balance - hold.amount),
         },
         after_state={
             "hold_status": hold.status.value,
@@ -875,9 +799,7 @@ def release_wallet_hold(
     db.refresh(payment)
     db.refresh(entry)
 
-    return _hold_operation_response(
-        db, hold, entry, False, payment
-    )
+    return _hold_operation_response(db, hold, entry, False, payment)
 
 
 def create_agent_cash_top_up(
@@ -890,9 +812,7 @@ def create_agent_cash_top_up(
 ) -> dict:
     """Credit a customer's wallet after an agent collects cash."""
     if actor_role != UserRole.AGENT.value:
-        raise PermissionError(
-            "Only agents can perform cash top-ups."
-        )
+        raise PermissionError("Only agents can perform cash top-ups.")
 
     _validate_amount(amount)
 
@@ -902,25 +822,17 @@ def create_agent_cash_top_up(
         raise ValueError("Idempotency key cannot be empty.")
 
     if len(idempotency_key) > 244:
-        raise ValueError(
-            "Idempotency key must not exceed 244 characters."
-        )
+        raise ValueError("Idempotency key must not exceed 244 characters.")
 
     namespaced_key = f"agent-cash:{idempotency_key}"
 
-    wallet = db.scalar(
-        select(Wallet)
-        .where(Wallet.id == wallet_id)
-        .with_for_update()
-    )
+    wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update())
 
     if wallet is None:
         raise LookupError("Wallet not found.")
 
     customer = db.scalar(
-        select(UserAccount)
-        .where(UserAccount.id == wallet.user_id)
-        .with_for_update()
+        select(UserAccount).where(UserAccount.id == wallet.user_id).with_for_update()
     )
 
     if customer is None:

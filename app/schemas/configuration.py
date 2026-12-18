@@ -182,23 +182,17 @@ def validate_fee_rule_invariants(
         if fixed_amount < ZERO:
             raise ValueError("fixed_amount must be greater than or equal to 0.")
         if percentage_rate is not None:
-            raise ValueError(
-                "percentage_rate must be null for FIXED fee rules."
-            )
+            raise ValueError("percentage_rate must be null for FIXED fee rules.")
         if tier_list:
             raise ValueError("tiers must be empty for FIXED fee rules.")
 
     elif fee_type == FeeType.PERCENTAGE:
         if percentage_rate is None:
-            raise ValueError(
-                "percentage_rate is required for PERCENTAGE fee rules."
-            )
+            raise ValueError("percentage_rate is required for PERCENTAGE fee rules.")
         if percentage_rate < RATE_ZERO or percentage_rate > RATE_ONE:
             raise ValueError("percentage_rate must be between 0 and 1.")
         if fixed_amount is not None:
-            raise ValueError(
-                "fixed_amount must be null for PERCENTAGE fee rules."
-            )
+            raise ValueError("fixed_amount must be null for PERCENTAGE fee rules.")
         if tier_list:
             raise ValueError("tiers must be empty for PERCENTAGE fee rules.")
 
@@ -208,9 +202,7 @@ def validate_fee_rule_invariants(
         if fixed_amount is not None:
             raise ValueError("fixed_amount must be null for TIERED fee rules.")
         if percentage_rate is not None:
-            raise ValueError(
-                "percentage_rate must be null for TIERED fee rules."
-            )
+            raise ValueError("percentage_rate must be null for TIERED fee rules.")
 
         sorted_tiers = sorted(
             tier_list,
@@ -219,25 +211,15 @@ def validate_fee_rule_invariants(
         previous_to: Decimal | None = None
         for tier in sorted_tiers:
             if tier.from_amount < ZERO:
-                raise ValueError(
-                    "Tier from_amount must be greater than or equal to 0."
-                )
+                raise ValueError("Tier from_amount must be greater than or equal to 0.")
             if tier.to_amount < tier.from_amount:
                 raise ValueError(
-                    "Tier to_amount must be greater than or equal to "
-                    "from_amount."
+                    "Tier to_amount must be greater than or equal to from_amount."
                 )
             if tier.fee_amount < ZERO:
-                raise ValueError(
-                    "Tier fee_amount must be greater than or equal to 0."
-                )
-            if (
-                tier.percentage_rate < RATE_ZERO
-                or tier.percentage_rate > RATE_ONE
-            ):
-                raise ValueError(
-                    "Tier percentage_rate must be between 0 and 1."
-                )
+                raise ValueError("Tier fee_amount must be greater than or equal to 0.")
+            if tier.percentage_rate < RATE_ZERO or tier.percentage_rate > RATE_ONE:
+                raise ValueError("Tier percentage_rate must be between 0 and 1.")
             if previous_to is not None and tier.from_amount <= previous_to:
                 raise ValueError(
                     "Fee tiers must not have overlapping amount intervals."
@@ -270,8 +252,7 @@ def validate_limit_rule_invariants(
 
     if single_payment_limit < min_single_payment:
         raise ValueError(
-            "single_payment_limit must be greater than or equal to "
-            "min_single_payment."
+            "single_payment_limit must be greater than or equal to min_single_payment."
         )
 
     if daily_amount_limit <= ZERO:
@@ -294,9 +275,7 @@ class FeeTierPayload(BaseModel):
     @model_validator(mode="after")
     def validate_bounds(self):
         if self.to_amount < self.from_amount:
-            raise ValueError(
-                "to_amount must be greater than or equal to from_amount."
-            )
+            raise ValueError("to_amount must be greater than or equal to from_amount.")
         return self
 
 
@@ -355,10 +334,7 @@ class FeeRuleUpdate(BaseModel):
             raise ValueError("service_id cannot be null.")
         if "fee_type" in self.model_fields_set and self.fee_type is None:
             raise ValueError("fee_type cannot be null.")
-        if (
-            "effective_from" in self.model_fields_set
-            and self.effective_from is None
-        ):
+        if "effective_from" in self.model_fields_set and self.effective_from is None:
             raise ValueError("effective_from cannot be null.")
         if "is_active" in self.model_fields_set and self.is_active is None:
             raise ValueError("is_active cannot be null.")

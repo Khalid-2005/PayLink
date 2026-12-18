@@ -52,8 +52,11 @@ jobs:
       - name: Run Ruff lint
         run: ruff check .
 
-      - name: Run Pytest
-        run: python -m pytest
+      - name: Apply database migrations
+        run: python -m alembic upgrade heads
+
+      - name: Run tests and coverage
+        run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=70
 
       - name: Validate Docker Compose
         run: docker compose config -q

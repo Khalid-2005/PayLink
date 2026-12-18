@@ -1,4 +1,3 @@
-
 from collections.abc import Callable
 
 from app.integrations.billers.aquaco import AquaCoAdapter

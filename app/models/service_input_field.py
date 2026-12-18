@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 
@@ -30,8 +29,6 @@ class ServiceInputField(Base):
     data_type: Mapped[InputDataType] = mapped_column(
         Enum(InputDataType, name="input_data_type"), nullable=False
     )
-    is_required: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
-    )
+    is_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     validation_regex: Mapped[str | None] = mapped_column(String(500))
     display_order: Mapped[int] = mapped_column(Integer, nullable=False)

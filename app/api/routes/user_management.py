@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -44,10 +43,7 @@ def block_customer(
             actor_user_id=current_user.id,
             target_user_id=user_id,
             reason=request.reason,
-            ip_address=(
-                http_request.client.host
-                if http_request.client else None
-            ),
+            ip_address=(http_request.client.host if http_request.client else None),
         )
 
     except UserNotFoundError as exc:
@@ -77,10 +73,7 @@ def unblock_customer(
             actor_user_id=current_user.id,
             target_user_id=user_id,
             reason=request.reason,
-            ip_address=(
-                http_request.client.host
-                if http_request.client else None
-            ),
+            ip_address=(http_request.client.host if http_request.client else None),
         )
 
     except UserNotFoundError as exc:

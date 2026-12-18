@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -125,8 +124,7 @@ def test_agent_cash_top_up_success(agent_cash_environment):
         entries = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.wallet_id == wallet_id,
-                LedgerEntry.idempotency_key
-                == "agent-cash:agent-cash-success-001",
+                LedgerEntry.idempotency_key == "agent-cash:agent-cash-success-001",
             )
         ).all()
 
@@ -194,10 +192,7 @@ def test_duplicate_agent_cash_top_up_does_not_credit_twice(
     assert first.json()["duplicate"] is False
     assert second.json()["duplicate"] is True
 
-    assert (
-        first.json()["ledger_entry_id"]
-        == second.json()["ledger_entry_id"]
-    )
+    assert first.json()["ledger_entry_id"] == second.json()["ledger_entry_id"]
 
     assert Decimal(second.json()["ledger_balance"]) == Decimal("100.00")
 
@@ -205,8 +200,7 @@ def test_duplicate_agent_cash_top_up_does_not_credit_twice(
         entries = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.wallet_id == wallet_id,
-                LedgerEntry.idempotency_key
-                == "agent-cash:agent-cash-duplicate-001",
+                LedgerEntry.idempotency_key == "agent-cash:agent-cash-duplicate-001",
             )
         ).all()
 
@@ -262,8 +256,7 @@ def test_reusing_agent_cash_key_with_different_amount_returns_conflict(
         entries = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.wallet_id == wallet_id,
-                LedgerEntry.idempotency_key
-                == "agent-cash:agent-cash-conflict-001",
+                LedgerEntry.idempotency_key == "agent-cash:agent-cash-conflict-001",
             )
         ).all()
 
@@ -314,19 +307,16 @@ def test_same_agent_cash_key_cannot_be_used_for_another_wallet(
             select(func.count())
             .select_from(LedgerEntry)
             .where(
-                LedgerEntry.idempotency_key
-                == "agent-cash:agent-cash-cross-wallet-001",
+                LedgerEntry.idempotency_key == "agent-cash:agent-cash-cross-wallet-001",
             )
         )
 
         assert total_entries == 1
 
-
         second_entries = db.scalars(
             select(LedgerEntry).where(
                 LedgerEntry.wallet_id == wallet_two_id,
-                LedgerEntry.idempotency_key
-                == "agent-cash:agent-cash-cross-wallet-001",
+                LedgerEntry.idempotency_key == "agent-cash:agent-cash-cross-wallet-001",
             )
         ).all()
 

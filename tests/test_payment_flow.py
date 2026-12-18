@@ -1,4 +1,3 @@
-
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -59,15 +58,11 @@ def test_successful_payment_lifecycle(payment_env):
     assert result["biller_reference"] == "BILLER-PAY-001"
     assert result["completed_at"] is not None
     assert len(payment_env.adapter.pay_calls) == 1
-    assert payment_env.adapter.pay_calls[0].biller_reference == (
-        "BILL-REF-001"
-    )
+    assert payment_env.adapter.pay_calls[0].biller_reference == ("BILL-REF-001")
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, result["id"])
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment.id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         history = db.scalars(
             select(PaymentStatusHistory)
             .where(PaymentStatusHistory.payment_id == payment.id)
@@ -115,9 +110,7 @@ def test_biller_refusal_releases_funds_and_refunds(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, result["id"])
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment.id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         history = db.scalars(
             select(PaymentStatusHistory)
             .where(PaymentStatusHistory.payment_id == payment.id)
@@ -158,9 +151,7 @@ def test_timeout_marks_payment_unknown_and_keeps_hold(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, result["id"])
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment.id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         balance = wallet_service.get_wallet_balance(db, payment_env.wallet_id)
 
         assert payment.status == PaymentStatus.UNKNOWN
@@ -185,9 +176,7 @@ def test_insufficient_funds_rejects_without_calling_biller(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, result["id"])
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment.id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         assert hold is None
         assert payment.status == PaymentStatus.REJECTED
 
@@ -223,15 +212,11 @@ def test_biller_unknown_result_marks_payment_unknown_and_keeps_hold(
     assert result["status"] == PaymentStatus.UNKNOWN.value
     assert result["duplicate"] is False
     assert result["failure_code"] == "BILLER_PENDING"
-    assert result["failure_reason"] == (
-        "Biller is still processing the payment."
-    )
+    assert result["failure_reason"] == ("Biller is still processing the payment.")
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, result["id"])
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment.id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment.id))
         balance = wallet_service.get_wallet_balance(
             db,
             payment_env.wallet_id,
@@ -261,9 +246,7 @@ def test_blocked_customer_rejects_payment(payment_env):
 
     with payment_env.SessionLocal() as db:
         hold = db.scalar(
-            select(WalletHold).where(
-                WalletHold.payment_id == result["id"]
-            )
+            select(WalletHold).where(WalletHold.payment_id == result["id"])
         )
         assert hold is None
 
@@ -313,9 +296,7 @@ def test_risk_single_payment_bounds(payment_env):
             )
         assert low.value.code == "AMOUNT_BELOW_MINIMUM"
 
-        with pytest.raises(
-            risk_service.PaymentRejectedError
-        ) as high:
+        with pytest.raises(risk_service.PaymentRejectedError) as high:
             risk_service.check_payment(
                 db,
                 customer=customer,
@@ -331,9 +312,7 @@ def test_expired_and_consumed_inquiries_are_rejected(payment_env):
 
     with payment_env.SessionLocal() as db:
         row = db.scalar(
-            select(BillInquiry).where(
-                BillInquiry.reference == inquiry["reference"]
-            )
+            select(BillInquiry).where(BillInquiry.reference == inquiry["reference"])
         )
         row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.commit()
@@ -343,9 +322,7 @@ def test_expired_and_consumed_inquiries_are_rejected(payment_env):
 
     with payment_env.SessionLocal() as db:
         row = db.scalar(
-            select(BillInquiry).where(
-                BillInquiry.reference == inquiry["reference"]
-            )
+            select(BillInquiry).where(BillInquiry.reference == inquiry["reference"])
         )
         assert row.status.value == "EXPIRED"
 

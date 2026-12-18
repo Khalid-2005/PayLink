@@ -1,4 +1,3 @@
-
 import uuid
 from decimal import Decimal
 
@@ -97,9 +96,7 @@ def test_resume_payment_from_initiated_creates_hold_and_completes(
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         history = db.scalars(
             select(PaymentStatusHistory)
             .where(PaymentStatusHistory.payment_id == payment_id)
@@ -130,9 +127,7 @@ def test_resume_payment_from_funds_held_claims_and_completes(payment_env):
     assert len(payment_env.adapter.pay_calls) == 1
 
     with payment_env.SessionLocal() as db:
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         assert hold.status == HoldStatus.CAPTURED
 
 
@@ -160,9 +155,7 @@ def test_resume_payment_from_sent_to_biller_with_reference_captures(
     assert payment_env.adapter.pay_calls == []
 
     with payment_env.SessionLocal() as db:
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         assert hold.status == HoldStatus.CAPTURED
 
 
@@ -206,9 +199,7 @@ def test_resume_payment_from_unknown_returns_unchanged_duplicate(payment_env):
 
     with payment_env.SessionLocal() as db:
         payment = db.get(Payment, payment_id)
-        hold = db.scalar(
-            select(WalletHold).where(WalletHold.payment_id == payment_id)
-        )
+        hold = db.scalar(select(WalletHold).where(WalletHold.payment_id == payment_id))
         assert payment.status == PaymentStatus.UNKNOWN
         assert payment.retry_count == 0
         assert hold.status == HoldStatus.ACTIVE

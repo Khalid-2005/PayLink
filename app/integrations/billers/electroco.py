@@ -1,4 +1,3 @@
-
 from decimal import Decimal, InvalidOperation
 
 import httpx
@@ -52,32 +51,24 @@ class ElectroCoAdapter(BillerAdapter):
                 "ElectroCo did not respond within the timeout."
             ) from exc
         except httpx.RequestError as exc:
-            raise BillerUnavailable(
-                "ElectroCo could not be reached."
-            ) from exc
+            raise BillerUnavailable("ElectroCo could not be reached.") from exc
 
     @staticmethod
     def _json(response: httpx.Response) -> dict:
         try:
             data = response.json()
         except ValueError as exc:
-            raise BillerProtocolError(
-                "ElectroCo returned malformed JSON."
-            ) from exc
+            raise BillerProtocolError("ElectroCo returned malformed JSON.") from exc
 
         if not isinstance(data, dict):
-            raise BillerProtocolError(
-                "ElectroCo returned an unexpected JSON payload."
-            )
+            raise BillerProtocolError("ElectroCo returned an unexpected JSON payload.")
 
         return data
 
     @staticmethod
     def _raise_for_error_response(response: httpx.Response) -> None:
         if response.status_code >= 500:
-            raise BillerUnavailable(
-                "ElectroCo is currently unavailable."
-            )
+            raise BillerUnavailable("ElectroCo is currently unavailable.")
 
         if response.status_code >= 400:
             message = "ElectroCo rejected the request."
@@ -86,11 +77,7 @@ class ElectroCoAdapter(BillerAdapter):
             try:
                 data = response.json()
                 if isinstance(data, dict):
-                    message = str(
-                        data.get("message")
-                        or data.get("error")
-                        or message
-                    )
+                    message = str(data.get("message") or data.get("error") or message)
                     code = str(data.get("error_code") or code)
             except ValueError:
                 pass
@@ -129,9 +116,7 @@ class ElectroCoAdapter(BillerAdapter):
             ) from exc
 
         if not bill_amount.is_finite() or bill_amount <= 0:
-            raise BillerProtocolError(
-                "ElectroCo returned an invalid bill amount."
-            )
+            raise BillerProtocolError("ElectroCo returned an invalid bill amount.")
 
         biller_reference = data.get("bill_reference")
         if biller_reference is not None:
@@ -193,9 +178,7 @@ class ElectroCoAdapter(BillerAdapter):
             return BillerStatusResult(
                 outcome="FAILED",
                 failure_code="BILLER_NOT_FOUND",
-                failure_message=(
-                    "ElectroCo has no record of this payment."
-                ),
+                failure_message=("ElectroCo has no record of this payment."),
             )
 
         self._raise_for_error_response(response)
@@ -216,9 +199,7 @@ class ElectroCoAdapter(BillerAdapter):
             return BillerStatusResult(
                 outcome="FAILED",
                 biller_reference=biller_reference,
-                failure_code=str(
-                    data.get("error_code") or "BILLER_REJECTED"
-                ),
+                failure_code=str(data.get("error_code") or "BILLER_REJECTED"),
                 failure_message=str(
                     data.get("message") or "The biller refused the payment."
                 ),
@@ -230,6 +211,4 @@ class ElectroCoAdapter(BillerAdapter):
                 biller_reference=biller_reference,
             )
 
-        raise BillerProtocolError(
-            f"ElectroCo returned an unknown status: {status!r}."
-        )
+        raise BillerProtocolError(f"ElectroCo returned an unknown status: {status!r}.")

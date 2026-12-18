@@ -1,4 +1,3 @@
-
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError
@@ -35,9 +34,7 @@ def get_current_user(
         ) from exc
 
     # Load the user from the database.
-    user = db.scalar(
-        select(UserAccount).where(UserAccount.id == user_id)
-    )
+    user = db.scalar(select(UserAccount).where(UserAccount.id == user_id))
 
     if user is None or not user.is_active or user.is_blocked:
         raise HTTPException(

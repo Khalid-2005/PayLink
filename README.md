@@ -143,3 +143,28 @@ Docker Compose starts it as `aquaco-mock` on port `9002` and configures the API 
 
 
 
+
+
+## Event-driven notifications
+
+Docker Compose starts PostgreSQL, the AquaCo mock, RabbitMQ, the API, and the outbox publisher/notification consumer workers. Payment completion and failure events are written to the transactional outbox in the same database transaction as the payment state transition. The publisher uses durable RabbitMQ messages and publisher confirms; consumers use a stable per-event/channel key to avoid creating duplicate notification records on redelivery. Delivery failures remain in the existing notification retry workflow.
+
+Start the full stack:
+
+```bash
+docker compose up --build -d
+```
+
+RabbitMQ management UI: http://localhost:15672 (local development credentials are `paylink` / `paylink_dev`). Change these credentials and provide secrets through environment variables outside local development.
+
+Apply migrations manually if needed:
+
+```bash
+docker compose run --rm migrate
+```
+
+Run tests with domain-service coverage:
+
+```bash
+python -m pytest --cov=app/services --cov-report=term-missing --cov-fail-under=70
+```
