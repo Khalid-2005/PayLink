@@ -846,8 +846,12 @@ def test_commission_cairo_date_and_agent_timeout_history_attribution(
             .where(PaymentStatusHistory.payment_id == stale.id)
             .order_by(PaymentStatusHistory.created_at, PaymentStatusHistory.id)
         ).all()
-        assert [h.actor_role for h in stale_history] == [
-            "AGENT",
-            "AGENT",
-            "SYSTEM",
-        ]
+        history_by_status = {
+            history.to_status: history.actor_role for history in stale_history
+        }
+
+        assert history_by_status == {
+            PaymentStatus.FUNDS_HELD: "AGENT",
+            PaymentStatus.SENT_TO_BILLER: "AGENT",
+            PaymentStatus.UNKNOWN: "SYSTEM",
+        }

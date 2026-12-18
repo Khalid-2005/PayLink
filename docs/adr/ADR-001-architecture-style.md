@@ -1,6 +1,6 @@
 # ADR-001: Architecture Style
 
-- **Status:** Proposed for team review
+- **Status:** Proposed — team ratification pending
 - **Date:** 2026-12-18
 - **Decision owners:** A, B and C
 
@@ -25,3 +25,6 @@ Use a layered modular monolith for the core API, with explicit service and integ
 - Biller protocols remain behind adapters.
 - Workers can scale independently.
 - Module boundaries require tests and review; this ADR must be confirmed by all three owners.
+
+
+**Approval note:** this decision is documented as the current implementation choice. A/B/C must review and ratify it; this archive does not fabricate their approval.

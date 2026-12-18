@@ -9,6 +9,7 @@ from app.api.routes.billers import router as billers_router
 from app.api.routes.configuration import router as configuration_router
 from app.api.routes.payments import router as payments_router
 from app.api.routes.reconciliation import router as reconciliation_router
+from app.api.routes.topupnet_callbacks import router as topupnet_callbacks_router
 from app.api.routes.user_management import router as user_management_router
 from app.api.routes.wallets import router as wallets_router
 
@@ -57,6 +58,7 @@ app.include_router(payments_router)
 app.include_router(auth_router)
 app.include_router(user_management_router)
 app.include_router(reconciliation_router)
+app.include_router(topupnet_callbacks_router)
 
 
 @app.get("/", tags=["General"])

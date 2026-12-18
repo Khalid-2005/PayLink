@@ -23,6 +23,7 @@ from app.models.settlement_file import SettlementFile
 from app.models.user import UserAccount
 from app.models.user_credential import UserCredential
 from app.models.wallet import Wallet
+from app.models.topupnet_callback import TopUpNetCallback
 from app.models.wallet_hold import WalletHold
 
 __all__ = [
@@ -52,4 +53,5 @@ __all__ = [
     "UserCredential",
     "Wallet",
     "WalletHold",
+    "TopUpNetCallback",
 ]

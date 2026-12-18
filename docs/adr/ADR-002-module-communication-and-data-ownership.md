@@ -1,6 +1,6 @@
 # ADR-002: Module Communication and Data Ownership
 
-- **Status:** Proposed for team review
+- **Status:** Proposed — team ratification pending
 - **Date:** 2026-12-18
 - **Decision owners:** A, B and C
 
@@ -29,3 +29,6 @@ Use module-owned services and public interfaces over the shared PostgreSQL datab
 - Transactional Outbox publishes committed payment-result events.
 - Consumers must be idempotent because broker delivery is at-least-once.
 - Owners must review the event schema and data ownership before merge.
+
+
+**Approval note:** this decision is documented as the current implementation choice. A/B/C must review and ratify it; this archive does not fabricate their approval.

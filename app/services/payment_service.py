@@ -578,6 +578,8 @@ def _continue_payment(
         return db.get(Payment, payment.id)
 
     if result.outcome == "UNKNOWN":
+        if result.biller_reference:
+            payment.biller_reference = result.biller_reference
         mark_payment_unknown(
             db,
             payment.id,
